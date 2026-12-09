@@ -193,7 +193,7 @@ table.mx td,table.mx th{text-align:center}table.mx th{white-space:normal;min-wid
 </style>
 <script>
 const PROMO = { url: '', label: '高機能版はこちら' };
-const VERSION = '1.1.1';
+const VERSION = '1.1.2';
 {
 'use strict';
 /* ========== 基本 ========== */
@@ -625,7 +625,7 @@ function comboSVG(sp,W,H,id){
   s+=`<path d="${solid}" style="fill:none;stroke:${l.color};stroke-width:2.2;${l.dash?'stroke-dasharray:5 3':''}"/>`;if(dash)s+=`<path d="${dash}" style="fill:none;stroke:${l.color};stroke-width:2;stroke-dasharray:4 3"/>`;
   if(n<=24)l.vals.forEach((v,i)=>{if(isN(v))s+=`<circle cx="${x(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="${narrow?2.4:3}" style="fill:var(--bg);stroke:${l.color};stroke-width:2"/>`})}
  const step=Math.ceil(n/(narrow?6:12));
- sp.labels.forEach((lb,i)=>{if(!(i%step===0||(i===n-1&&(n-1)%step>=step/2)))return;s+=`<text x="${x(i).toFixed(1)}" y="${H-7}" text-anchor="middle" style="fill:${sp.fcIdx!=null&&i>=sp.fcIdx?'var(--pri)':'var(--sub)'};font-size:${fs}px">${esc(lb)}</text>`});
+ sp.labels.forEach((lb,i)=>{if((n-1-i)%step)return;s+=`<text x="${x(i).toFixed(1)}" y="${H-7}" text-anchor="middle" style="fill:${sp.fcIdx!=null&&i>=sp.fcIdx?'var(--pri)':'var(--sub)'};font-size:${fs}px">${esc(lb)}</text>`});
  for(const m of sp.marks||[]){if(m.i<0||m.i>=n)continue;s+=`<circle cx="${x(m.i).toFixed(1)}" cy="${pt-9}" r="3.5" style="fill:${m.k==='dn'?'var(--red)':m.k==='up'?'var(--pri)':'var(--sub)'}"/>`}
  for(let i=0;i<n;i++)s+=`<rect class="hit" data-i="${i}" x="${(pl+gw*i).toFixed(1)}" y="${pt}" width="${gw.toFixed(1)}" height="${ph}"/>`;
  return s;
