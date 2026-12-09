@@ -8,7 +8,7 @@
 
 ## ▶ 使ってみる
 
-**https://YOUR-NAME.github.io/kigyo-karte/**
+**https://fmrnzz6414.github.io/kigyo-karte/**
 
 <!-- 公開後、YOUR-NAME をGitHubのユーザー名に書き換えてください -->
 
@@ -102,4 +102,4 @@
 
 ---
 
-作者：YOUR-NAME ／ ご意見・不具合報告は [Issues](../../issues) からどうぞ
+作者：fmrnzz6414 ／ ご意見・不具合報告は [Issues](../../issues) からどうぞ
