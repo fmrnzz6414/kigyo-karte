@@ -90,7 +90,7 @@ textarea.t{min-height:120px;font-size:13px;font-family:ui-monospace,Menlo,Consol
     <div class="logo"><svg viewBox="0 0 26 26" aria-hidden="true"><rect x="2" y="2" width="22" height="22" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><rect x="6" y="14" width="3" height="6" fill="#0b4f8a"/><rect x="11.5" y="10" width="3" height="10" fill="#0b4f8a"/><rect x="17" y="7" width="3" height="13" fill="none" stroke="#0b4f8a" stroke-dasharray="2 1.5"/><path d="M6 11 L12 7 L18 5" stroke="#c1121f" stroke-width="1.6" fill="none"/></svg>企業カルテ</div>
     <span class="lock" title="このページは外部のサーバーと通信しません">🔒 外部通信なし・データはこのブラウザの中だけ</span>
     <select id="coSel" class="sel" aria-label="表示する会社"></select>
-    <button class="btn p" id="btnImport">＋ 資料を取り込む</button>
+    <button class="btn p" id="btnImport" data-act="import">＋ 資料を取り込む</button>
   </div>
   <nav class="tabs" id="tabs" role="tablist">
     <button data-t="overview" aria-selected="true">概要</button>
@@ -193,7 +193,7 @@ table.mx td,table.mx th{text-align:center}table.mx th{white-space:normal;min-wid
 </style>
 <script>
 const PROMO = { url: '', label: '高機能版はこちら' };
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 {
 'use strict';
 /* ========== 基本 ========== */
