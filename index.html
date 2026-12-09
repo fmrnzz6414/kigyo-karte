@@ -1,0 +1,1298 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>企業カルテ</title>
+<meta name="claude:search" content="有価証券報告書や決算短信のXBRL・CSV、AIで読み取ったJSONを取り込み、企業の業績推移・会社予想と進捗・セグメント・業界内の位置づけ・会社情報を一画面で見られる分析ツール。売上や営業利益の棒グラフ、利益率の折れ線、変化点の一覧、他社との比較表や散布図が並ぶ、新聞のグラフ面のような白地のダッシュボード。財務分析、決算分析、競合比較ツールとも呼ばれる。">
+<style>
+/* VOICE: 新聞の経済面のグラフデスク。結論を先に、数字は右揃え、飾らない
+   IDEA: 会社ごとの「カルテ」。決算資料を読み込むと、所見・推移・見通し・比較が1冊にまとまる
+   PICTURE: 売上の棒と利益率の線、その先に点線の「会社予想」の棒
+   COLOUR and TYPE: 白地・墨 #10131a・藍 #0b4f8a（実績・主系列）・紅 #c1121f（悪化・注意）。日本語はシステムのゴシック
+   LAYOUT: 上に会社と所見、主要指標を罫線で1列、その下に大きな図。タブで推移・見通し・比較・会社情報 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1217);--bg2:light-dark(#f4f6f9,#171b22);--ink:light-dark(#10131a,#e8ebf0);--sub:light-dark(#5a6270,#9aa3b2);--rule:light-dark(#d9dde4,#2a303a);--pri:light-dark(#0b4f8a,#6aa8e8);--pri2:light-dark(#7fa7cf,#3d6e9f);--pri3:light-dark(#c9d9ea,#24384f);--red:light-dark(#c1121f,#ff6b6b);--red2:light-dark(#f6d5d7,#4a1c20);--ok:light-dark(#0b4f8a,#6aa8e8);--warn:light-dark(#8a5a00,#e0b050)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:110px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic","Meiryo",system-ui,sans-serif;overflow-x:clip;font-feature-settings:"palt" 0}
+.num,td.n,th.n{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+h1,h2,h3{line-height:1.25;margin:0;text-wrap:balance}
+a{color:var(--pri)}
+button,select,input,textarea{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--rule)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px max(3vw,14px)}
+[hidden]{display:none!important}
+.lock{font-size:12px;color:var(--sub);border:1px solid var(--rule);border-radius:99px;padding:3px 10px;white-space:nowrap}
+@media(max-width:760px){.lock{display:none}}
+.logo{font-weight:800;font-size:18px;letter-spacing:.02em;display:flex;align-items:center;gap:8px;margin-right:auto}
+.logo svg{width:26px;height:26px}
+.sel{min-height:40px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);padding:6px 10px;font-size:16px;max-width:100%}
+.btn{min-height:40px;border:1px solid var(--rule);background:var(--bg);border-radius:6px;padding:6px 14px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--pri)}
+.btn.p{background:var(--pri);border-color:var(--pri);color:light-dark(#fff,#0f1217);font-weight:600}
+.btn.s{min-height:32px;padding:3px 10px;font-size:13px}
+.btn.d{color:var(--red)}
+:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+.tabs{display:flex;gap:2px;overflow-x:auto;padding:0 max(3vw,14px);scrollbar-width:none}
+.tabs button{flex:none;border:0;background:none;padding:10px 14px;min-height:44px;cursor:pointer;color:var(--sub);border-bottom:3px solid transparent;font-weight:600}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--pri)}
+main{max-width:1240px;margin:0 auto;padding:18px max(3vw,14px) 80px}
+.sec{margin:26px 0}
+.sec>h2{font-size:19px;padding-bottom:6px;border-bottom:2px solid var(--ink);margin-bottom:12px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.sec>h2 small{font-size:12px;color:var(--sub);font-weight:400}
+.note{font-size:13px;color:var(--sub)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:22px 28px}
+.card{border-top:1px solid var(--rule);padding-top:10px}
+.card h3{font-size:15px;margin-bottom:4px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.fig{position:relative;height:280px}.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.fig.tall{height:340px}
+.tip{position:fixed;z-index:50;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12px;line-height:1.5;padding:6px 9px;border-radius:5px;max-width:260px;display:none;font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--sub);margin:2px 0 4px}
+.legend i{display:inline-block;width:12px;height:8px;margin-right:5px;vertical-align:middle;border-radius:1px}
+.legend i.ln{height:2px}
+.legend i.fc{background:repeating-linear-gradient(45deg,var(--pri2) 0 2px,transparent 2px 4px)!important;border:1px dashed var(--pri)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--rule);vertical-align:top;text-align:left}
+th{font-weight:600;color:var(--sub);font-size:12px;white-space:nowrap}
+.scroll{overflow-x:auto}
+.scroll table th:first-child,.scroll table td:first-child{position:sticky;left:0;background:var(--bg);z-index:1}
+tr.self td{background:light-dark(#eef4fb,#152233);font-weight:600}
+.up{color:var(--pri)}.dn{color:var(--red)}
+.chip{display:inline-block;font-size:12px;padding:1px 7px;border-radius:99px;border:1px solid var(--rule);color:var(--sub);white-space:nowrap}
+.chip.up{border-color:var(--pri2);color:var(--pri)}.chip.dn{border-color:var(--red);color:var(--red)}
+.chip.self{background:var(--red);border-color:var(--red);color:#fff}
+.empty{border:1px dashed var(--rule);border-radius:8px;padding:18px;color:var(--sub);font-size:14px}
+dialog{border:1px solid var(--rule);border-radius:10px;background:var(--bg);color:var(--ink);padding:0;max-width:min(640px,94vw);width:100%}
+dialog::backdrop{background:rgb(0 0 0/.35)}
+dialog .dh{padding:14px 18px;border-bottom:1px solid var(--rule);font-weight:700;display:flex;justify-content:space-between;align-items:center}
+dialog .db{padding:14px 18px;max-height:70vh;overflow:auto}
+dialog .df{padding:12px 18px;border-top:1px solid var(--rule);display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+label.f{display:block;font-size:13px;color:var(--sub);margin:8px 0 3px}
+input.t,select.t,textarea.t{width:100%;min-height:40px;border:1px solid var(--rule);border-radius:6px;padding:7px 10px;background:var(--bg);font-size:16px}
+textarea.t{min-height:120px;font-size:13px;font-family:ui-monospace,Menlo,Consolas,monospace}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;z-index:60;font-size:14px;max-width:92vw;display:none}
+.info{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;border:1px solid var(--sub);color:var(--sub);font-size:11px;cursor:pointer;background:none;padding:0;flex:none}
+.explain{font-size:13px;color:var(--sub);background:var(--bg2);border-radius:6px;padding:8px 10px;margin:4px 0 8px;display:none}
+.explain.on{display:block}
+@media(max-width:600px){table{font-size:13px}.fig{height:240px}.fig.tall{height:280px}.tabs button{padding:10px 10px}}
+@media print{.top,.noprint,.btn{display:none!important}main{padding:0}.sec{break-inside:avoid}}
+</style>
+<div class="top">
+  <div class="bar">
+    <div class="logo"><svg viewBox="0 0 26 26" aria-hidden="true"><rect x="2" y="2" width="22" height="22" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><rect x="6" y="14" width="3" height="6" fill="#0b4f8a"/><rect x="11.5" y="10" width="3" height="10" fill="#0b4f8a"/><rect x="17" y="7" width="3" height="13" fill="none" stroke="#0b4f8a" stroke-dasharray="2 1.5"/><path d="M6 11 L12 7 L18 5" stroke="#c1121f" stroke-width="1.6" fill="none"/></svg>企業カルテ</div>
+    <span class="lock" title="このページは外部のサーバーと通信しません">🔒 外部通信なし・データはこのブラウザの中だけ</span>
+    <select id="coSel" class="sel" aria-label="表示する会社"></select>
+    <button class="btn p" id="btnImport">＋ 資料を取り込む</button>
+  </div>
+  <nav class="tabs" id="tabs" role="tablist">
+    <button data-t="overview" aria-selected="true">概要</button>
+    <button data-t="trend">業績推移</button>
+    <button data-t="segment">セグメント</button>
+    <button data-t="outlook">見通し</button>
+    <button data-t="peers">業界・比較</button>
+    <button data-t="profile">会社情報</button>
+    <button data-t="guide">目的別ガイド</button>
+    <button data-t="data">データ管理</button>
+  </nav>
+</div>
+<div id="banner"></div>
+<main id="view"><p class="note">読み込み中…</p></main>
+<footer class="foot noprint"><span id="ver"></span><span id="promo"></span><span>EDINETは金融庁、TDnetは日本取引所グループのサービスです。この作品は各機関とは関係のない個人の作品です。</span></footer>
+<div class="tip" id="tip"></div>
+<div class="toast" id="toast"></div>
+<dialog id="dlg"><div class="dh"><span id="dlgT"></span><button class="btn s" data-close>閉じる</button></div><div class="db" id="dlgB"></div><div class="df" id="dlgF"></div></dialog>
+<input type="file" id="fileIn" multiple hidden accept=".zip,.csv,.htm,.html,.xhtml,.xbrl,.xml,.json,.txt,.tsv">
+<style>
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.seg{display:inline-flex;gap:4px;flex-wrap:wrap}.btn.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.demo{margin:0 0 12px;padding:8px 12px;background:var(--red2);border-radius:6px;font-size:13px}
+.hero{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px 40px;padding:18px 0 10px;border-bottom:2px solid var(--ink)}
+.hero h1{font-size:clamp(26px,3.6vw,40px);line-height:1.15;margin-bottom:14px}
+.hero p{font-size:16px;max-width:60ch}
+.steps{margin:0;padding:0;list-style:none;counter-reset:s}
+.steps li{counter-increment:s;padding:12px 0 12px 44px;border-top:1px solid var(--rule);position:relative}
+.steps li::before{content:counter(s);position:absolute;left:0;top:12px;width:30px;height:30px;border-radius:50%;background:var(--pri);color:light-dark(#fff,#0f1217);display:grid;place-items:center;font-weight:700}
+.steps b{display:block}.steps span{font-size:14px;color:var(--sub)}
+@media(max-width:760px){.hero{grid-template-columns:1fr}}
+.ovt{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.coname{font-size:clamp(22px,2.6vw,30px);margin-top:6px}
+.finding{font-size:clamp(20px,2.4vw,28px);font-weight:700;margin-top:10px;line-height:1.3}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,45%),1fr));border-top:2px solid var(--ink);border-bottom:1px solid var(--rule);margin-top:14px}
+.kpi{padding:10px 12px;border-right:1px solid var(--rule);display:flex;flex-direction:column;gap:3px}
+.kl{font-size:12px;color:var(--sub)}.kv{font-size:clamp(20px,2.3vw,26px);font-weight:700;text-align:left;line-height:1.15}.kv small{font-size:12px;font-weight:400;color:var(--sub);margin-left:2px}
+.spk{overflow:visible;margin-top:2px}
+.ins{margin:0}.ins dt{font-weight:700;font-size:13px;color:var(--pri);margin-top:8px}.ins dd{margin:2px 0 0}
+.cps{list-style:none;margin:0;padding:0}
+.cps li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:8px 0 8px 14px;border-bottom:1px solid var(--rule);position:relative}
+.cps li::before{content:"";position:absolute;left:0;top:15px;width:7px;height:7px;border-radius:50%;background:var(--sub)}
+.cps li.up::before{background:var(--pri)}.cps li.dn::before{background:var(--red)}.cps li.memo::before{background:transparent;border:1.5px solid var(--ink)}
+.cps .cpy{font-variant-numeric:tabular-nums;color:var(--sub);font-size:13px;min-width:3.6em}
+.cps li .btn{margin-left:auto}
+.card h4,.sec h4{font-size:14px;margin:14px 0 6px}
+.prog{margin:8px 0 12px}.pl{display:flex;justify-content:space-between;font-size:14px}
+.pbar{position:relative;height:10px;background:var(--bg2);border-radius:5px;margin:4px 0}
+.pbar span{position:absolute;left:0;top:0;bottom:0;background:var(--pri);border-radius:5px}
+.pbar i{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
+.pbar em{position:absolute;top:-9px;width:0;height:0;border:5px solid transparent;border-top-color:var(--red);transform:translateX(-5px)}
+.lead{font-size:16px;max-width:75ch}
+blockquote{margin:10px 0;padding:6px 14px;border-left:3px solid var(--rule);color:var(--sub)}
+table.dt td{white-space:nowrap}table.dt tr.grp td{background:var(--bg2);font-weight:700;font-size:12px;color:var(--sub);position:static}
+table.dt td.ai{background:light-dark(#fff3e6,#3a2a16)}table.dt td.man{background:light-dark(#e8f0fa,#16263a)}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--red);margin-left:4px;vertical-align:middle}
+.drop{border:2px dashed var(--pri2);border-radius:10px;padding:22px;text-align:center;background:var(--bg2)}
+body.dragging main{outline:3px dashed var(--pri);outline-offset:-6px}
+.log{margin-top:10px;font-size:14px}.log .ok{color:var(--ink)}.log .ng{color:var(--red)}.log>div{padding:4px 0;border-bottom:1px solid var(--rule)}
+.tips{padding-left:1.2em}.tips li{margin:4px 0}
+table.guide td{font-size:13px}
+.edw{max-height:70vh;overflow:auto}.edt th{position:sticky;top:0;background:var(--bg);z-index:2}
+.edt td{padding:2px 3px}.edt td:first-child{white-space:nowrap;font-size:13px}
+input.ed{width:96px;min-height:34px;border:1px solid var(--rule);border-radius:4px;padding:4px 6px;text-align:right;background:var(--bg);font-variant-numeric:tabular-nums;font-size:14px}
+input.ed.ai{background:light-dark(#fff3e6,#3a2a16)}input.ed.man{background:light-dark(#e8f0fa,#16263a)}
+.x{border:0;background:none;color:var(--sub);cursor:pointer;margin-left:4px;font-size:13px;min-width:24px;min-height:24px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:0 14px}
+.form label.f{margin:6px 0}.chk{display:flex!important;align-items:center;gap:8px;color:var(--ink)!important}
+.gbox{border-top:1px solid var(--rule);padding:12px 0}.mk input.t,.mk select.t{min-height:36px;font-size:14px}
+table.kv th{width:11em;color:var(--sub);font-weight:400;font-size:13px}
+details.tx{border-top:1px solid var(--rule);padding:8px 0}details.tx summary{cursor:pointer;font-weight:700;display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
+.txb{white-space:pre-wrap;font-size:14px;line-height:1.75;max-width:80ch;margin-top:8px;max-height:60vh;overflow:auto}
+mark{background:light-dark(#ffe58a,#6b5a00);color:inherit}
+textarea.memo{font-family:inherit;font-size:15px;min-height:140px}
+.sortb,.lnk{border:0;background:none;padding:0;cursor:pointer;font:inherit;color:inherit;text-align:inherit}.sortb{font-weight:600;color:var(--sub);font-size:12px}.lnk{color:var(--pri);text-decoration:underline;text-underline-offset:2px}
+table.peer td:first-child{min-width:150px}
+.hit{fill:transparent}.hit:hover{fill:light-dark(rgb(11 79 138/.07),rgb(106 168 232/.1))}
+#banner .bn{max-width:1240px;margin:10px auto 0;padding:8px max(3vw,14px);display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font-size:13px}
+#banner .bn>div{flex:1;min-width:220px}
+#banner .warn{background:light-dark(#fff4d6,#3a3014);border-radius:6px}
+#banner .case{background:var(--bg2);border-radius:6px}
+.foot{max-width:1240px;margin:0 auto;padding:16px max(3vw,14px) 40px;font-size:12px;color:var(--sub);display:flex;flex-wrap:wrap;gap:6px 16px;border-top:1px solid var(--rule)}
+.figbar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}.figbar .legend{flex:1}
+.ftools{display:flex;gap:4px}.ftools .btn{min-height:28px;padding:2px 8px;font-size:12px}
+.ttools{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.cases{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:10px}
+.case-b{text-align:left;border:1px solid var(--rule);border-radius:8px;background:var(--bg);padding:12px 14px;cursor:pointer;min-height:44px}
+.case-b b{display:block;font-size:15px}.case-b span{display:block;font-size:12px;color:var(--sub);margin-top:2px}
+.case-b[aria-pressed=true]{border-color:var(--pri);box-shadow:inset 0 0 0 1px var(--pri);background:light-dark(#eef4fb,#152233)}
+.need{list-style:none;padding:0;margin:0}.need li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--rule)}
+.need .st{width:1.6em;height:1.6em;border-radius:50%;display:inline-grid;place-items:center;font-size:12px;font-weight:700;flex:none;border:1.5px solid var(--sub);color:var(--sub)}
+.need .st.ok{background:var(--pri);border-color:var(--pri);color:light-dark(#fff,#0f1217)}
+.need .nm{font-weight:600;min-width:12em}.need .src{color:var(--sub);font-size:13px;flex:1;min-width:12em}
+.look{padding-left:1.4em;margin:0}.look li{padding:6px 0;border-bottom:1px solid var(--rule)}.look li .btn{margin-left:8px}
+table.mx td,table.mx th{text-align:center}table.mx th{white-space:normal;min-width:5.5em;font-size:11px;vertical-align:bottom}table.mx td:first-child,table.mx th:first-child{text-align:left;min-width:15em}
+@media(max-width:600px){table.mx td:first-child,table.mx th:first-child{min-width:10em}}
+.pro{border:1px solid var(--pri2);border-radius:8px;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}.pro>div{flex:1;min-width:240px}.pro p{margin:4px 0 0;font-size:14px;color:var(--sub)}
+.tipbox{background:var(--bg2);border-radius:6px;padding:10px 12px;font-size:14px;margin-top:10px}
+</style>
+<script>
+const PROMO = { url: '', label: '高機能版はこちら' };
+const VERSION = '1.1.0';
+{
+'use strict';
+/* ========== 基本 ========== */
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-4);
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+const isN=v=>typeof v==='number'&&isFinite(v);
+const toNum=v=>{if(isN(v))return v;if(v==null)return null;let s=String(v).trim().replace(/[,，\s円%％]/g,'').replace(/^[△▲]/,'-').replace(/^－/,'-').replace(/^−/,'-');if(s===''||s==='-'||s==='null')return null;const n=Number(s);return isFinite(n)?n:null};
+const pad2=n=>String(n).padStart(2,'0');
+const shiftKey=(k,m)=>{let y=+k.slice(0,4),mo=+k.slice(5,7)+m;y+=Math.floor((mo-1)/12);mo=((mo-1)%12+12)%12+1;return `${y}-${pad2(mo)}`};
+const monthsBetween=(s,e)=>Math.round(((new Date(e+'T00:00:00Z')-new Date(s+'T00:00:00Z'))/864e5+1)/30.44);
+const fyLabel=k=>k?`${+k.slice(0,4)}年${+k.slice(5,7)}月期`:'';
+const fyShort=k=>k?`${k.slice(2,4)}/${+k.slice(5,7)}`:'';
+
+/* ========== 指標の定義 ========== */
+// u: amt=百万円 pct=% yen=円 x=倍 ppl=人 man=万円 yr=年・歳
+const S_='(IFRS|USGAAP|US|JMIS)?SummaryOfBusinessResults$';
+const M=[
+ {k:'sales',l:'売上高',u:'amt',r:[new RegExp('^(NetSales|Revenues?|OperatingRevenues?\\d*|NetSalesAndOperatingRevenues?|NetSalesOfCompletedConstructionContracts|TotalRevenues?|BusinessRevenues?|GrossOperatingRevenues?|SalesRevenues?)'+S_),/^(NetSales|Sales|Revenues?|OperatingRevenues?\d*|NetSalesAndOperatingRevenues?|NetSalesOfCompletedConstructionContracts|TotalRevenues?|TotalNetRevenues?|BusinessRevenues?|NetRevenues?)(IFRS|USGAAP|US|JMIS)?$/],d:'本業で得た収入の合計。IFRSでは「売上収益」、業種によっては「営業収益」と呼びます。会社の規模を表す一番基本の数字です。'},
+ {k:'grossProfit',l:'売上総利益',u:'amt',r:[/^(GrossProfit|GrossProfitLoss|GrossProfitOnCompletedConstructionContracts)(IFRS)?$/],d:'売上から原価を引いた利益（粗利）。'},
+ {k:'sga',l:'販管費',u:'amt',r:[/^SellingGeneralAndAdministrativeExpenses(IFRS)?$/],d:'販売費及び一般管理費。人件費・広告費・研究費など。'},
+ {k:'op',l:'営業利益',u:'amt',r:[new RegExp('^(OperatingIncome|OperatingProfit|OperatingIncomeLoss|OperatingProfitLoss)'+S_),/^(OperatingIncome|OperatingProfit|OperatingIncomeLoss|OperatingProfitLoss)(IFRS|USGAAP|US|JMIS)?$/],d:'本業のもうけ。売上総利益から販管費を引いたもの。日本基準の有報の「主要な経営指標」には載らないため、損益計算書や決算短信から取ります。'},
+ {k:'ordinary',l:'経常利益',u:'amt',r:[/^OrdinaryIncomeLossSummaryOfBusinessResults$/,/^OrdinaryProfitLossSummaryOfBusinessResults$/,/^(OrdinaryIncome|OrdinaryProfit|OrdinaryIncomeLoss|OrdinaryProfitLoss)$/],d:'営業利益に利息・為替などの本業以外の損益を足したもの。日本基準のみ（IFRSにはありません）。'},
+ {k:'pretax',l:'税引前利益',u:'amt',r:[/^(ProfitLossBeforeTax|IncomeBeforeIncomeTaxes|IncomeLossBeforeIncomeTaxes|ProfitBeforeTax|IncomeBeforeIncomeTaxesAndMinorityInterests|IncomeLossBeforeIncomeTaxesAndMinorityInterests)(IFRS|USGAAP|US)?(SummaryOfBusinessResults)?$/],d:'税金を払う前の利益。IFRSの会社では経常利益の代わりに見ます。'},
+ {k:'net',l:'当期純利益',u:'amt',r:[new RegExp('^(ProfitLossAttributableToOwnersOfParent|NetIncomeLossAttributableToOwnersOfParent)'+S_),/^(ProfitLossAttributableToOwnersOfParent|ProfitAttributableToOwnersOfParent|NetIncomeLossAttributableToOwnersOfParent|NetIncomeAttributableToOwnersOfParent)(IFRS|USGAAP|US|JMIS)?$/,/^(NetIncomeLoss|ProfitLoss)SummaryOfBusinessResults$/,/^(NetIncome|NetIncomeLoss|ProfitLoss)$/],d:'最終的なもうけ（連結は「親会社株主に帰属する当期純利益」）。特別損益や税金を引いた後の数字で、配当やROEの元になります。'},
+ {k:'totalAssets',l:'総資産',u:'amt',r:[new RegExp('^TotalAssets'+S_),/^(TotalAssets|Assets)(IFRS|USGAAP|US)?$/],d:'会社が持っている財産の合計。'},
+ {k:'netAssets',l:'純資産',u:'amt',r:[new RegExp('^(NetAssets|TotalEquity|Equity)'+S_),/^(NetAssets|Equity|TotalEquity)(IFRS|USGAAP|US)?$/],d:'総資産から借金などの負債を引いたもの。IFRSでは「資本合計」。'},
+ {k:'equityRatio',l:'自己資本比率',u:'pct',r:[new RegExp('^(EquityToAssetRatio|RatioOfOwnersEquityToGrossAssets|EquityAttributableToOwnersOfParentToTotalAssetsRatio|ShareholdersEquityToTotalAssetsRatio)'+S_),{re:/^CapitalAdequacyRatio$/,p:/^tse/},/^(EquityToAssetRatio|EquityAttributableToOwnersOfParentToTotalAssetsRatio|RatioOfOwnersEquityToGrossAssets)(IFRS|US)?$/],d:'総資産のうち返す必要のないお金の割合。高いほど倒れにくい。製造業で40%以上が一つの目安。'},
+ {k:'roe',l:'ROE',u:'pct',r:[new RegExp('^(RateOfReturnOnEquity|ReturnOnEquity|RatioOfProfitToEquityAttributableToOwnersOfParent|ProfitToEquityAttributableToOwnersOfParentRatio)'+S_),/^(NetIncomeToShareholdersEquityRatio|ProfitToEquityAttributableToOwnersOfParentRatio|ReturnOnEquity|RateOfReturnOnEquity)(IFRS|US)?$/],d:'自己資本利益率。株主のお金でどれだけ利益を生んだか。日本では8%が一つの目安とされます。'},
+ {k:'eps',l:'EPS（1株利益）',u:'yen',r:[new RegExp('^(BasicEarningsLossPerShare|BasicEarningsPerShare|EarningsPerShare|NetIncomeLossPerShare)'+S_),/^(NetIncomePerShare|BasicEarningsPerShare|BasicEarningsLossPerShare|EarningsPerShare)(IFRS|US)?$/],d:'1株あたりの当期純利益。株式分割があると過去と比べにくくなるので注意。'},
+ {k:'bps',l:'BPS（1株純資産）',u:'yen',r:[new RegExp('^(NetAssetsPerShare|EquityAttributableToOwnersOfParentPerShare|BookValuePerShare)'+S_),/^(NetAssetsPerShare|EquityAttributableToOwnersOfParentPerShare|BookValuePerShare)(IFRS|US)?$/],d:'1株あたりの純資産。'},
+ {k:'dps',l:'1株配当',u:'yen',r:[/^DividendPaidPerShareSummaryOfBusinessResults$/,/^(DividendPerShare|DividendsPerShare|AnnualDividendPerShare|DividendPaidPerShare)$/],d:'1株あたりの年間配当金。'},
+ {k:'payout',l:'配当性向',u:'pct',r:[/^PayoutRatioSummaryOfBusinessResults$/,/^(PayoutRatio|DividendPayoutRatio)$/],d:'利益のうち配当に回した割合。'},
+ {k:'per',l:'PER',u:'x',r:[new RegExp('^PriceEarningsRatio'+S_)],d:'株価が1株利益の何倍か（有報の期末時点）。'},
+ {k:'cfo',l:'営業CF',u:'amt',r:[new RegExp('^(NetCashProvidedByUsedInOperatingActivities|CashFlowsFromUsedInOperatingActivities|CashFlowsFromOperatingActivities)'+S_),/^(NetCashProvidedByUsedInOperatingActivities|CashFlowsFromUsedInOperatingActivities|CashFlowsFromOperatingActivities)(IFRS|US)?$/],d:'本業で実際に入ってきた現金。プラスが健全。'},
+ {k:'cfi',l:'投資CF',u:'amt',r:[new RegExp('^(NetCashProvidedByUsedInInvestingActivities|NetCashProvidedByUsedInInvestmentActivities|CashFlowsFromUsedInInvestingActivities|CashFlowsFromInvestingActivities)'+S_),/^(NetCashProvidedByUsedInInvestingActivities|NetCashProvidedByUsedInInvestmentActivities|CashFlowsFromUsedInInvestingActivities|CashFlowsFromInvestingActivities)(IFRS|US)?$/],d:'設備投資やM&Aに使った現金。成長投資をしている会社はマイナスになります。'},
+ {k:'cff',l:'財務CF',u:'amt',r:[new RegExp('^(NetCashProvidedByUsedInFinancingActivities|CashFlowsFromUsedInFinancingActivities|CashFlowsFromFinancingActivities)'+S_),/^(NetCashProvidedByUsedInFinancingActivities|CashFlowsFromUsedInFinancingActivities|CashFlowsFromFinancingActivities)(IFRS|US)?$/],d:'借入・返済・配当・自社株買いなどのお金の出入り。'},
+ {k:'cash',l:'現金同等物',u:'amt',r:[new RegExp('^(CashAndCashEquivalents|CashAndCashEquivalentsAtEndOfPeriod)'+S_),/^(CashAndCashEquivalents|CashAndEquivalentsEndOfPeriod|CashAndCashEquivalentsEndOfPeriod|CashAndCashEquivalentsAtEndOfPeriod)(IFRS|US)?$/],d:'期末に持っている現金と、すぐ現金にできるもの。'},
+ {k:'capex',l:'設備投資',u:'amt',sum:true,r:[/^PurchaseOfPropertyPlantAndEquipmentAndIntangibleAssets(InvCF)?(IFRS)?$/,/^PurchaseOfPropertyPlantAndEquipment(InvCF)?(IFRS)?$/,/^PurchaseOfIntangibleAssets(InvCF)?(IFRS)?$/],d:'有形・無形固定資産の取得に使った現金（キャッシュ・フロー計算書から）。'},
+ {k:'dep',l:'減価償却費',u:'amt',r:[/^(DepreciationAndAmortizationOpeCF|DepreciationOpeCF|DepreciationAndAmortization)(IFRS)?$/],d:'設備などの費用を分けて計上した額。設備投資と比べると投資の積極さが分かります。'},
+ {k:'rd',l:'研究開発費',u:'amt',r:[/^ResearchAndDevelopmentExpensesResearchAndDevelopmentActivities$/,/^ResearchAndDevelopmentExpenses(SGA|IFRS)?$/],d:'研究開発に使った費用。'},
+ {k:'employees',l:'従業員数',u:'ppl',r:[/^NumberOfEmployees$/],d:'連結の従業員数（臨時従業員を除く）。'},
+ {k:'avgSalary',l:'平均年間給与',u:'man',r:[/^AverageAnnualSalary/],d:'提出会社（単体）の平均年間給与。'},
+ {k:'avgAge',l:'平均年齢',u:'yr',r:[/^AverageAge/],d:'提出会社（単体）の従業員の平均年齢。'},
+ {k:'avgTenure',l:'平均勤続年数',u:'yr',r:[/^AverageLengthOfService/],d:'提出会社（単体）の平均勤続年数。'},
+ {k:'femaleMgr',l:'女性管理職比率',u:'pct',r:[/RatioOfFemaleEmployeesInManagerialPositions/],d:'提出会社の管理職に占める女性の割合（2023年3月期以降の有報）。'},
+];
+const MK=Object.fromEntries(M.map(m=>[m.k,m]));
+// 計算で出す指標
+const DER={
+ opMargin:{l:'営業利益率',u:'pct',d:'売上高に対する営業利益の割合。本業の稼ぐ力。業種で水準が大きく違うので同業と比べます。',f:(g)=>g('op')!=null&&g('sales')?g('op')/g('sales')*100:null},
+ ordMargin:{l:'経常利益率',u:'pct',d:'売上高に対する経常利益の割合。',f:g=>g('ordinary')!=null&&g('sales')?g('ordinary')/g('sales')*100:null},
+ netMargin:{l:'純利益率',u:'pct',d:'売上高に対する当期純利益の割合。',f:g=>g('net')!=null&&g('sales')?g('net')/g('sales')*100:null},
+ fcf:{l:'フリーCF',u:'amt',d:'営業CF＋投資CF。会社が自由に使える現金。マイナスが続くと借入や手元資金に頼っていることになります。',f:g=>g('cfo')!=null&&g('cfi')!=null?g('cfo')+g('cfi'):null},
+ roa:{l:'ROA',u:'pct',d:'総資産に対する当期純利益の割合。資産をどれだけ効率よく使えたか。',f:g=>g('net')!=null&&g('totalAssets')?g('net')/g('totalAssets')*100:null},
+ payoutCalc:{l:'配当性向',u:'pct',d:'1株配当÷EPS。',f:g=>g('payout')!=null?g('payout'):(g('dps')!=null&&g('eps')>0?g('dps')/g('eps')*100:null)},
+ salesPerEmp:{l:'1人当たり売上',u:'man',d:'売上高÷従業員数（万円）。',f:g=>g('sales')&&g('employees')?g('sales')/g('employees')*100:null},
+ eqRatio:{l:'自己資本比率',u:'pct',d:'',f:g=>g('equityRatio')!=null?g('equityRatio'):(g('netAssets')&&g('totalAssets')?g('netAssets')/g('totalAssets')*100:null)},
+};
+const LBL=k=>(MK[k]||DER[k]||{}).l||k;
+const UNIT=k=>(MK[k]||DER[k]||{}).u||'';
+const DESC=k=>(MK[k]||DER[k]||{}).d||'';
+const TEXTS=[
+ ['business','事業の内容',/^DescriptionOfBusinessTextBlock$/],
+ ['policy','経営方針・経営環境・対処すべき課題',/^BusinessPolicyBusinessEnvironmentIssuesToAddressEtcTextBlock$/],
+ ['risks','事業等のリスク',/^BusinessRisksTextBlock$/],
+ ['mdna','経営者による分析（MD&A）',/^ManagementAnalysisOfFinancialPositionOperatingResultsAndCashFlowsTextBlock$/],
+ ['tanshin','決算短信：経営成績等の概況',null],
+ ['sustain','サステナビリティ',/Sustainability.*TextBlock$/],
+ ['rd','研究開発活動',/^ResearchAndDevelopmentActivitiesTextBlock$/],
+ ['capexT','設備投資等の概要',/^OverviewOfCapitalExpendituresEtcTextBlock$/],
+ ['history','沿革',/^CompanyHistoryTextBlock$/],
+ ['affiliates','関係会社の状況',/^OverviewOfAffiliatedEntitiesTextBlock$/],
+ ['employeesT','従業員の状況',/^InformationAboutEmployeesTextBlock$/],
+ ['dividend','配当政策',/^DividendPolicyTextBlock$/],
+ ['governance','コーポレート・ガバナンス',/^(OverviewOfCorporateGovernance|ExplanationAboutCorporateGovernance).*TextBlock$/],
+ ['officers','役員の状況',/^InformationAboutOfficersTextBlock$/],
+ ['holdersT','大株主の状況',/^MajorShareholdersTextBlock$/],
+];
+
+/* ========== 保存（このブラウザの中だけ） ========== */
+const Store={idb:null,
+ async open(){try{this.idb=await new Promise((res,rej)=>{const r=indexedDB.open('kigyo-karte',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}catch(e){this.idb=null}},
+ async get(k){if(this.idb){try{return await new Promise((res,rej)=>{const t=this.idb.transaction('kv').objectStore('kv').get(k);t.onsuccess=()=>res(t.result);t.onerror=()=>rej(t.error)})}catch(e){}}try{const s=localStorage.getItem('kigyo-karte:v1');return s?JSON.parse(s):undefined}catch(e){return undefined}},
+ async del(k){if(this.idb){try{await new Promise(res=>{const t=this.idb.transaction('kv','readwrite');t.objectStore('kv').delete(k);t.oncomplete=res;t.onerror=res})}catch(e){}}try{localStorage.removeItem('kigyo-karte:v1')}catch(e){}},
+ async set(k,v){if(this.idb){try{await new Promise((res,rej)=>{const t=this.idb.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=res;t.onerror=()=>rej(t.error)});return true}catch(e){}}try{localStorage.setItem('kigyo-karte:v1',JSON.stringify(v));return true}catch(e){return false}}
+};
+
+/* ========== ZIP（ブラウザ標準の展開機能を使用） ========== */
+function decodeName(b){try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch(e){try{return new TextDecoder('shift_jis').decode(b)}catch(e2){return new TextDecoder().decode(b)}}}
+async function unzip(buf){
+ const u8=new Uint8Array(buf),dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
+ let e=-1;for(let i=u8.length-22;i>=Math.max(0,u8.length-65558);i--){if(dv.getUint32(i,true)===0x06054b50){e=i;break}}
+ if(e<0)throw new Error('ZIPファイルとして読めませんでした');
+ const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const out=[];
+ for(let i=0;i<n;i++){
+  if(dv.getUint32(p,true)!==0x02014b50)break;
+  const fl=dv.getUint16(p+8,true),mt=dv.getUint16(p+10,true),cs=dv.getUint32(p+20,true),fnl=dv.getUint16(p+28,true),exl=dv.getUint16(p+30,true),cml=dv.getUint16(p+32,true),lho=dv.getUint32(p+42,true);
+  const nb=u8.subarray(p+46,p+46+fnl);const name=(fl&0x800)?new TextDecoder().decode(nb):decodeName(nb);
+  out.push({name,bytes:async()=>{const a=lho+30+dv.getUint16(lho+26,true)+dv.getUint16(lho+28,true);const d=u8.subarray(a,a+cs);if(mt===0)return d;if(mt===8){if(typeof DecompressionStream==='undefined')throw new Error('このブラウザはZIPの展開に対応していません。最新のChrome/Edge/Safariで開いてください');return new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())}throw new Error('未対応の圧縮形式です')}});
+  p+=46+fnl+exl+cml;
+ }
+ return out.filter(f=>!f.name.endsWith('/'));
+}
+function decodeText(u8){
+ if(u8[0]===0xFF&&u8[1]===0xFE)return new TextDecoder('utf-16le').decode(u8.subarray(2));
+ if(u8[0]===0xFE&&u8[1]===0xFF)return new TextDecoder('utf-16be').decode(u8.subarray(2));
+ if(u8[0]===0xEF&&u8[1]===0xBB&&u8[2]===0xBF)return new TextDecoder().decode(u8.subarray(3));
+ let z=0;const L=Math.min(u8.length,400);for(let i=1;i<L;i+=2)if(u8[i]===0)z++;
+ if(L>20&&z>L/4*0.6)return new TextDecoder('utf-16le').decode(u8);
+ try{return new TextDecoder('utf-8',{fatal:true}).decode(u8)}catch(e){try{return new TextDecoder('shift_jis').decode(u8)}catch(e2){return new TextDecoder().decode(u8)}}
+}
+
+/* ========== 表形式テキスト ========== */
+function parseDelim(text,d){const rows=[];let row=[],f='',q=false;
+ for(let i=0;i<text.length;i++){const c=text[i];
+  if(q){if(c==='"'){if(text[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+  else if(c==='"'&&f==='')q=true;else if(c===d){row.push(f);f=''}else if(c==='\n'){row.push(f);rows.push(row);row=[];f=''}else if(c!=='\r')f+=c}
+ if(f!==''||row.length){row.push(f);rows.push(row)}return rows}
+
+/* ========== XBRLの読み取り ========== */
+function htmlToText(s){
+ if(!s)return '';s=String(s);if(!/[<&]/.test(s))return s.replace(/\r/g,'').trim();
+ const d=new DOMParser().parseFromString('<div>'+s+'</div>','text/html');
+ d.querySelectorAll('script,style').forEach(e=>e.remove());
+ d.querySelectorAll('br').forEach(b=>b.replaceWith('\n'));
+ d.querySelectorAll('tr').forEach(tr=>{const cs=[...tr.children].map(c=>c.textContent.replace(/\s+/g,' ').trim()).filter(Boolean);tr.replaceWith(cs.join(' ｜ ')+'\n')});
+ d.querySelectorAll('p,div,h1,h2,h3,h4,h5,h6,li,table').forEach(e=>e.append('\n'));
+ return d.body.textContent.replace(/\u00a0/g,' ').replace(/[ \t\u3000]+\n/g,'\n').replace(/\n[ \t\u3000]+/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
+}
+const shortName=el=>{const n=(el.localName||el.nodeName||'').toLowerCase();return n.includes(':')?n.split(':').pop():n};
+const attr=(el,n)=>el.getAttribute(n)??el.getAttribute(n.toLowerCase());
+function readContexts(all){
+ const map={};
+ for(const el of all){if(shortName(el)!=='context')continue;const id=attr(el,'id');if(!id)continue;const c={dims:[]};
+  for(const ch of el.getElementsByTagName('*')){const s=shortName(ch);
+   if(s==='startdate')c.start=ch.textContent.trim().slice(0,10);else if(s==='enddate')c.end=ch.textContent.trim().slice(0,10);else if(s==='instant')c.instant=ch.textContent.trim().slice(0,10);
+   else if(s==='explicitmember'){const t=ch.textContent.trim();c.dims.push(t.includes(':')?t.split(':').pop():t)}}
+  map[id]=c}
+ return map;
+}
+function parseXmlDoc(text,mime){let d=new DOMParser().parseFromString(text,mime||'application/xml');if(d.getElementsByTagName('parsererror').length&&mime!=='text/html')d=new DOMParser().parseFromString(text,'text/html');return d}
+function parseInstance(text){
+ const doc=parseXmlDoc(text);const all=[...doc.getElementsByTagName('*')];const ctx=readContexts(all);const facts=[];
+ for(const el of doc.documentElement.children){const cr=el.getAttribute('contextRef');if(!cr)continue;
+  const nil=el.getAttribute('xsi:nil')==='true';const isNum=el.hasAttribute('unitRef');const pre=(el.prefix||el.tagName.split(':')[0]||'');
+  facts.push({p:pre,l:el.localName.includes(':')?el.localName.split(':').pop():el.localName,ctx:cr,num:isNum,v:nil?null:(isNum?toNum(el.textContent):el.textContent)})}
+ return {facts,ctx};
+}
+function parseIxbrl(text){
+ let doc=parseXmlDoc(text,'application/xhtml+xml');
+ const all=[...doc.getElementsByTagName('*')];const ctx=readContexts(all);const facts=[];
+ for(const el of all){const s=shortName(el);
+  if(s==='nonfraction'){const name=attr(el,'name')||'';const cr=attr(el,'contextRef');if(!cr)continue;
+   let v=null;const nil=(attr(el,'xsi:nil')==='true');
+   if(!nil){const t=el.textContent.trim();const fm=attr(el,'format')||'';
+    if(/zero|dash|fixed-zero/i.test(fm)||/^[-－―—‐]$/.test(t))v=0;
+    else{let x=t;if(/numcommadecimal|num-comma-decimal/i.test(fm))x=x.replace(/\./g,'').replace(/,/g,'.');else x=x.replace(/[,，\s]/g,'');x=x.replace(/[^\d.]/g,'');v=x===''?null:Number(x);
+     if(v!=null){const sc=+(attr(el,'scale')||0);if(sc)v=v*Math.pow(10,sc);if(attr(el,'sign')==='-')v=-v;v=Math.round(v*1e6)/1e6}}}
+   const [p,l]=name.includes(':')?name.split(':'):['',name];facts.push({p,l,ctx:cr,num:true,v})}
+  else if(s==='nonnumeric'){const name=attr(el,'name')||'';const cr=attr(el,'contextRef');if(!cr)continue;const [p,l]=name.includes(':')?name.split(':'):['',name];
+   const v=/TextBlock$/.test(l)?el.innerHTML:el.textContent.trim();facts.push({p,l,ctx:cr,num:false,v})}}
+ return {facts,ctx};
+}
+function parseEdinetCsv(text){
+ const rows=parseDelim(text,text.slice(0,2000).includes('\t')?'\t':',');const h=rows[0]||[];
+ const ix=n=>h.findIndex(x=>x.replace(/^\ufeff/,'').trim()===n);const iE=ix('要素ID'),iC=ix('コンテキストID'),iV=ix('値'),iU=ix('ユニットID');
+ if(iE<0||iC<0||iV<0)throw new Error('EDINETのCSV（要素ID・コンテキストID・値の列）ではありません');
+ const facts=[];for(const r of rows.slice(1)){if(!r[iE])continue;const [p,l]=r[iE].includes(':')?r[iE].split(':'):['',r[iE]];const u=iU>=0?r[iU]:'';const raw=r[iV];
+  const isNum=!!u&&!/TextBlock$/.test(l)||(/^-?\d+(\.\d+)?$/.test((raw||'').trim())&&!/DEI$|TextBlock$/.test(l));
+  facts.push({p,l,ctx:r[iC],num:isNum,v:isNum?toNum(raw):raw})}
+ return {facts,ctx:null};
+}
+function parseLabels(text){
+ const doc=parseXmlDoc(text);const XL='http://www.w3.org/1999/xlink';const locs={},labs={},map={};
+ const ga=(el,n)=>el.getAttributeNS(XL,n)||el.getAttribute('xlink:'+n);
+ for(const el of doc.getElementsByTagName('*')){const s=shortName(el);
+  if(s==='loc')locs[ga(el,'label')]=(ga(el,'href')||'').split('#').pop();
+  else if(s==='label'){const role=ga(el,'role')||'';const lang=el.getAttribute('xml:lang')||'';if(/\/role\/label$/.test(role)&&(!lang||lang==='ja'))labs[ga(el,'label')]=el.textContent.trim()}}
+ for(const el of doc.getElementsByTagName('*')){if(shortName(el)!=='labelarc')continue;const f=locs[ga(el,'from')],t=labs[ga(el,'to')];if(f&&t)map[f.split('_').pop()]=t}
+ return map;
+}
+function dimsFromId(id){const parts=id.split('_').slice(1);const out=[];let cur='';for(const t of parts){cur=cur?cur+'_'+t:t;if(/Member$/.test(t)){out.push(cur.replace(/^.*?E\d{5}-\d{3}/,'').replace(/^.*:/,''));cur=''}}return out}
+function readDei(facts){
+ const g=re=>{const f=facts.find(f=>re.test(f.l)&&f.v!=null&&String(f.v).trim()!=='');return f?String(f.v).trim():''};
+ const d={name:g(/^(FilerNameInJapaneseDEI|CompanyName)$/),code:g(/^(SecurityCodeDEI|SecuritiesCode)$/).slice(0,4),edinet:g(/^EDINETCodeDEI$/),std:g(/^AccountingStandardsDEI$/),fyEndDate:g(/^(CurrentFiscalYearEndDateDEI|FiscalYearEnd)$/),periodEnd:g(/^CurrentPeriodEndDateDEI$/),periodType:g(/^TypeOfCurrentPeriodDEI$/),filing:g(/^(FilingDateCoverPage|FilingDate)$/),docName:g(/^(DocumentName|DocumentTitleCoverPage)$/),docType:g(/^DocumentTypeDEI$/)};
+ d.filing=(d.filing.match(/\d{4}-\d{2}-\d{2}/)||[''])[0]||((d.filing.match(/(\d{4})年(\d{1,2})月(\d{1,2})日/)||[]).slice(1).map((x,i)=>i?pad2(x):x).join('-'));
+ const fm=d.fyEndDate.match(/(\d{4})-(\d{2})/);if(fm){d.fyKey=`${fm[1]}-${fm[2]}`;d.fyEndM=+fm[2]}
+ if(!d.std&&d.docName){const m=d.docName.match(/〔(.+?)〕/);if(m)d.std=m[1]}
+ d.std=({'Japan GAAP':'日本基準','IFRS':'IFRS','US GAAP':'米国基準','JMIS':'修正国際基準'})[d.std]||d.std;
+ return d;
+}
+const BASIC=/^(ConsolidatedMember|ResultMember|CurrentMember|AnnualMember|ConsolidatedAccountingMember|ResultForecastMember)$/;
+function classify(f,ctxMap,dei){
+ const id=f.ctx||'';const c=ctxMap?ctxMap[id]:null;const base=id.split('_')[0];const dims=c?c.dims:dimsFromId(id);
+ let cons=true,fc=false,range=null;const extra=[];
+ for(const d of dims){if(d==='NonConsolidatedMember')cons=false;else if(BASIC.test(d)){}else if(d==='ForecastMember')fc=true;else if(d==='UpperMember')range='U';else if(d==='LowerMember')range='L';else if(d==='PreviousMember'||d==='PriorMember')return{kind:'X'};else extra.push(d)}
+ const r={cons,extra,fc,range,filing:false};
+ if(/^(FilingDate|RecordDate)/.test(base))return dei.fyKey&&!fc?{...r,kind:'A',fy:dei.fyKey,filing:true}:{kind:'X'};
+ if(c&&(c.end||c.instant)){
+  if(c.instant){const d=c.instant,mm=+d.slice(5,7),k=d.slice(0,7);if(!dei.fyEndM||mm===dei.fyEndM)return{...r,kind:fc?'F':'A',fy:k};
+   const q=Math.round(((mm-dei.fyEndM+12)%12)/3);const y=+d.slice(0,4)+(mm<=dei.fyEndM?0:1);return fc?{kind:'X'}:{...r,kind:'Q',fy:`${y}-${pad2(dei.fyEndM)}`,q,months:q*3}}
+  if(!c.start)return{kind:'X'};const mo=monthsBetween(c.start,c.end);
+  if(mo>=11&&mo<=13)return{...r,kind:fc?'F':'A',fy:c.end.slice(0,7)};
+  if(mo>=2&&mo<11)return{...r,kind:fc?'FQ':'Q',fy:shiftKey(c.start.slice(0,7),11),q:Math.round(mo/3),months:mo};
+  return{kind:'X'};
+ }
+ const m=base.match(/^(CurrentYear|Prior(\d+)Year)(Duration|Instant)$/);
+ if(m&&dei.fyKey)return{...r,kind:fc?'F':'A',fy:shiftKey(dei.fyKey,-12*(+m[2]||0))};
+ const mi=base.match(/^(Interim|CurrentYTD|Prior(\d+)Interim|Prior(\d+)YTD)(Duration|Instant)$/);
+ if(mi&&dei.fyKey){const n=+(mi[2]||mi[3]||0);const pm=dei.periodEnd?monthsBetween(shiftKey(dei.fyKey,-11)+'-01',dei.periodEnd):6;const q=Math.max(1,Math.min(3,Math.round(pm/3)));return{...r,kind:'Q',fy:shiftKey(dei.fyKey,-12*n),q,months:q*3}}
+ return{kind:'X'};
+}
+const SEG_X=/^(ReportableSegments|TotalOfReportableSegments|ReconcilingItems|Reconciliation|Corporate|Elimination|Adjustment|Intersegment|EntityTotal|Consolidated)/i;
+const segSales1=/^RevenuesFromExternalCustomers(IFRS)?$/,segSales2=/^(NetSales|Revenues?|OperatingRevenues?\d*|SalesRevenues?)(IFRS)?$/,segProfit=/^(SegmentProfitLoss|SegmentProfit|SegmentIncome|OperatingIncome|OperatingProfit|OperatingIncomeLoss|OperatingProfitLoss|ProfitLossOfReportableSegment)(IFRS)?$/;
+const segName=(m,labels)=>labels[m]||(/^OperatingSegmentsNotIncludedInReportableSegments/.test(m)?'その他':m.replace(/(Reportable)?Segments?Member$/,'').replace(/([a-z])([A-Z])/g,'$1 $2').trim()||m);
+
+function extract(facts,ctxMap,labels={}){
+ const dei=readDei(facts);
+ if(ctxMap&&!dei.fyEndM){const cnt={};for(const c of Object.values(ctxMap)){if(c.start&&c.end){const mo=monthsBetween(c.start,c.end);if(mo>=11&&mo<=13){const m=+c.end.slice(5,7);cnt[m]=(cnt[m]||0)+1}}}const best=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];if(best)dei.fyEndM=+best[0]}
+ const cls=facts.map(f=>classify(f,ctxMap,dei));
+ const X={dei,annual:{},quarters:{},forecasts:{},segments:{},texts:{},holders:[],segMem:{},segLab:{}};
+ const conv=(md,v)=>md.u==='amt'?v/1e6:md.u==='pct'?v*100:md.u==='man'?v/1e4:v;
+ for(const md of M){
+  if(md.sum){// 設備投資＝有形＋無形の取得（合算科目があればそれを使う）
+   const acc={};facts.forEach((f,i)=>{if(!f.num||f.v==null)return;const c=cls[i];if(c.kind!=='A'||c.extra.length||!c.cons)return;const ri=md.r.findIndex(re=>re.test(f.l));if(ri<0)return;const o=acc[c.fy]??={};if(o[ri]==null)o[ri]=Math.abs(f.v)/1e6});
+   for(const [fy,o] of Object.entries(acc)){const v=o[0]!=null?o[0]:((o[1]||0)+(o[2]||0));if(v)(X.annual[fy]??={}).capex=v}
+   continue}
+  let anyCons=false;
+  for(const pass of [true,false]){
+   if(!pass&&anyCons&&!['dps','payout','avgSalary','avgAge','avgTenure','femaleMgr'].includes(md.k))break;
+   md.r.forEach((rr,ri)=>{const re=rr.re||rr,pre=rr.p;
+    const idx=[];facts.forEach((f,i)=>{if(!f.num||f.v==null)return;const c=cls[i];if(c.kind==='X'||c.kind==='FQ'||c.extra.length||c.cons!==pass)return;if(!re.test(f.l))return;if(pre&&!pre.test(f.p))return;idx.push(i)});
+    idx.sort((a,b)=>(cls[a].filing?1:0)-(cls[b].filing?1:0));
+    for(const i of idx){const c=cls[i],v=conv(md,facts[i].v);
+     let box;if(c.kind==='A')box=X.annual[c.fy]??={};else if(c.kind==='Q')box=X.quarters[c.fy+'|Q'+c.q]??={};else if(c.kind==='F'){box=X.forecasts[c.fy]??={};}
+     if(!box)continue;
+     const key=md.k+(c.kind==='F'&&c.range?'_'+c.range:'');
+     if(box[key]===undefined){box[key]=v;if(pass)anyCons=true}}
+   });
+  }
+ }
+ const clean=o=>{for(const b of Object.values(o))for(const k of Object.keys(b))if(k.startsWith('_'))delete b[k]};
+ clean(X.annual);clean(X.quarters);clean(X.forecasts);
+ for(const [fy,b] of Object.entries(X.forecasts)){for(const k of Object.keys(b)){const m=k.match(/^(.+)_(U|L)$/);if(m){const base=m[1];if(b[base]==null){const u=b[base+'_U'],l=b[base+'_L'];b[base]=u!=null&&l!=null?(u+l)/2:(u??l);b['range_'+base]=u!=null&&l!=null?[l,u]:null}delete b[k]}}if(!Object.keys(b).length)delete X.forecasts[fy]}
+ // セグメント
+ facts.forEach((f,i)=>{if(!f.num||f.v==null)return;const c=cls[i];if(c.kind!=='A'||!c.cons||c.extra.length!==1)return;const mem=c.extra[0];
+  if(!(/Segments?Member$/.test(mem)||/^OperatingSegmentsNotIncludedInReportableSegments/.test(mem))||SEG_X.test(mem))return;
+  const t=segSales1.test(f.l)?'s1':segSales2.test(f.l)?'s2':segProfit.test(f.l)?'p':null;if(!t)return;
+  const nm=segName(mem,labels);X.segMem[nm]=mem;if(labels[mem])X.segLab[mem]=labels[mem];const o=(X.segments[c.fy]??={})[nm]??={};if(o[t]==null)o[t]=f.v/1e6});
+ for(const fy of Object.keys(X.segments)){const S=X.segments[fy];for(const nm of Object.keys(S)){const o=S[nm];S[nm]={sales:o.s1??o.s2??null,profit:o.p??null};if(S[nm].sales==null&&S[nm].profit==null)delete S[nm]}if(!Object.keys(S).length)delete X.segments[fy]}
+ // 文章
+ for(const [k,,re] of TEXTS){if(!re)continue;const f=facts.find(f=>!f.num&&re.test(f.l)&&f.v);if(f){const t=htmlToText(f.v);if(t)X.texts[k]=t.slice(0,60000)}}
+ // 大株主
+ const H={};facts.forEach((f,i)=>{const c=cls[i];if(c.kind!=='A'||!c.extra)return;const m=(c.extra[0]||'').match(/^No(\d+)MajorShareholdersMember$/);if(!m)return;const o=H[m[1]]??={};if(/^NameMajorShareholders$/.test(f.l))o.name=String(f.v||'').trim();else if(/^ShareholdingRatio$/.test(f.l)&&f.v!=null)o.ratio=f.v*100;else if(/^NumberOfSharesHeld$/.test(f.l)&&f.v!=null)o.shares=f.v});
+ X.holders=Object.entries(H).sort((a,b)=>a[0]-b[0]).map(([,o])=>o).filter(o=>o.name);
+ return X;
+}
+
+/* ========== 取り込み ========== */
+async function readDocFromZip(ents){
+ const docs=[];const name=n=>n.split('/').pop();
+ const csv=ents.filter(e=>/\.csv$/i.test(e.name)&&!/^jpaud/i.test(name(e.name)));
+ const labF=ents.filter(e=>/_lab\.xml$/i.test(e.name)&&!/AuditDoc/i.test(e.name));
+ let labels={};for(const e of labF){try{Object.assign(labels,parseLabels(decodeText(await e.bytes())))}catch(err){}}
+ if(csv.length){let facts=[];for(const e of csv){try{facts=facts.concat(parseEdinetCsv(decodeText(await e.bytes())).facts)}catch(err){}}if(facts.length)docs.push({facts,ctx:null,labels,kind:'EDINET CSV'})}
+ const inst=ents.filter(e=>/\.xbrl$/i.test(e.name)&&!/AuditDoc|jpaud/i.test(e.name));
+ if(!docs.length&&inst.length){let facts=[],ctx={};for(const e of inst){const r=parseInstance(decodeText(await e.bytes()));facts=facts.concat(r.facts);Object.assign(ctx,r.ctx)}docs.push({facts,ctx,labels,kind:'XBRL'})}
+ const ix=ents.filter(e=>/\.x?html?$/i.test(e.name)&&!/AuditDoc/i.test(e.name)&&/ixbrl|XBRLData|PublicDoc|Summary|Attachment/i.test(e.name));
+ if(!docs.length&&ix.length){let facts=[],ctx={},qual='';
+  for(const e of ix){const t=decodeText(await e.bytes());if(/qualitative/i.test(name(e.name))){qual=htmlToText(t.replace(/^[\s\S]*?<body[^>]*>/i,'').replace(/<\/body>[\s\S]*$/i,''));continue}
+   const r=parseIxbrl(t);facts=facts.concat(r.facts);Object.assign(ctx,r.ctx)}
+  const dm=ix.map(e=>e.name).join(' ').match(/-(20\d{2})(\d{2})(\d{2})\d*-ixbrl/);
+  if(facts.length)docs.push({facts,ctx,labels,kind:/tse-|XBRLData|Summary/i.test(ix.map(e=>e.name).join(' '))?'TDnet XBRL':'XBRL',qual,date:dm?`${dm[1]}-${dm[2]}-${dm[3]}`:''})}
+ return docs;
+}
+function docSource(x,kind){const d=x.dei;const what=/tdnet/i.test(kind)?(/修正/.test(d.docName)?'予想修正':'決算短信'):(/半期|HY|Q\d/.test(d.periodType+d.docType)?'半期報告書':'有報');return `${what}${d.fyKey?' '+fyShort(d.fyKey):''}（${kind}${d.filing?' '+d.filing:''}）`}
+
+/* ========== データ ========== */
+let DB={v:1,companies:[],groups:[],unit:'oku'};
+const ST={cur:null,tab:'overview',range:10,tblMode:'v',segPct:false,peerSort:'sales',peerDir:-1,cpFilter:'all',aiType:'tanshin',group:''};
+const PREF_KEY='kigyo-karte:pref';let PREF={save:'',caseId:''};try{Object.assign(PREF,JSON.parse(localStorage.getItem(PREF_KEY)||'{}'))}catch(e){}
+const savePref=()=>{try{localStorage.setItem(PREF_KEY,JSON.stringify(PREF))}catch(e){}};
+let saveT=null;const save=()=>{clearTimeout(saveT);saveT=setTimeout(async()=>{
+ if(PREF.save==='local'){const ok=await Store.set('db',DB);if(!ok)toast('保存できませんでした（ブラウザの保存領域がいっぱいか、使えない設定です）')}
+ else{try{sessionStorage.setItem('kigyo-karte:v1',JSON.stringify(DB));ST.memOnly=false}catch(e){if(!ST.memOnly){ST.memOnly=true;renderBanner()}}}},250)};
+const co=(id=ST.cur)=>DB.companies.find(c=>c.id===id);
+const norm=s=>String(s||'').replace(/株式会社|\(株\)|（株）|[\s　]/g,'').toLowerCase();
+function newCompany(i={}){const c={id:uid(),name:i.name||'名称未設定',code:i.code||'',edinet:i.edinet||'',std:i.std||'',fyEndM:i.fyEndM||3,groupId:'',isSelf:false,annual:{},quarters:{},forecasts:[],segments:{},segAlias:{},plan:null,outlook:null,profile:{texts:{},holders:null,memo:'',web:'',extra:{}},events:[],log:[]};DB.companies.push(c);return c}
+function findCompany(i){return DB.companies.find(c=>(i.code&&c.code&&c.code===i.code)||(i.edinet&&c.edinet===i.edinet))||(i.name?DB.companies.find(c=>norm(c.name)===norm(i.name)):null)}
+function fillInfo(c,i){if(i.name&&(c.name==='名称未設定'||!c.name))c.name=i.name;if(i.code&&!c.code)c.code=i.code;if(i.edinet&&!c.edinet)c.edinet=i.edinet;if(i.std&&!c.std)c.std=i.std;if(i.fyEndM&&!c._fyFixed){c.fyEndM=i.fyEndM;c._fyFixed=true}}
+function setV(store,p,k,v,src,rank,date){if(!isN(v))return false;const b=store[p]??={};const o=b[k];if(o&&(o.r>rank||(o.r===rank&&(o.d||'')>(date||''))))return false;b[k]={v,s:src,r:rank,d:date||''};return true}
+function groupByName(name){if(!name)return '';let g=DB.groups.find(g=>norm(g.name)===norm(name));if(!g){g={id:uid(),name,memo:'',market:[]};DB.groups.push(g)}return g.id}
+
+function mergeX(X,kind,opt={}){
+ const d=X.dei;const info={name:d.name,code:d.code,edinet:d.edinet,std:d.std,fyEndM:d.fyEndM};
+ const c=(opt.targetId&&co(opt.targetId))||findCompany(info)||newCompany(info);fillInfo(c,info);
+ const src=docSource(X,kind);const date=d.filing||opt.date||d.fyKey||today();let n=0;
+ for(const [fy,b] of Object.entries(X.annual))for(const [k,v] of Object.entries(b))if(setV(c.annual,fy,k,v,src,2,date))n++;
+ for(const [q,b] of Object.entries(X.quarters))for(const [k,v] of Object.entries(b))if(setV(c.quarters,q,k,v,src,2,date))n++;
+ for(const [t,vals] of Object.entries(X.forecasts)){const ann=d.filing||opt.date||today();const ex=c.forecasts.find(f=>f.target===t&&f.announced===ann);const rec={id:ex?.id||uid(),target:t,announced:ann,kind:/修正/.test(d.docName)?'予想修正':'会社予想',src,values:vals};if(ex)Object.assign(ex,rec);else c.forecasts.push(rec);n+=Object.keys(vals).length}
+ const SL=c.segLabels??={};Object.assign(SL,X.segLab||{});
+ for(const [fy,S] of Object.entries(X.segments)){const T={};for(const [nm,o] of Object.entries(S)){const mem=X.segMem?.[nm];T[(mem&&SL[mem])||nm]=o}c.segments[fy]={...(c.segments[fy]||{}),...T};n+=Object.keys(S).length}
+ for(const [mem,lab] of Object.entries(SL)){const fb=segName(mem,{});if(fb===lab)continue;for(const S of Object.values(c.segments))if(S[fb]&&!S[lab]){S[lab]=S[fb];delete S[fb]}}
+ const tx=c.profile.texts;for(const [k,t] of Object.entries(X.texts)){if(!tx[k]||(tx[k].fy||'')<=(d.fyKey||'')){tx[k]={t,fy:d.fyKey||'',src}}}
+ if(opt.qual)tx.tanshin={t:opt.qual.slice(0,60000),fy:d.fyKey||'',src};
+ if(X.holders.length&&(!c.profile.holders||(c.profile.holders.fy||'')<=(d.fyKey||'')))c.profile.holders={fy:d.fyKey||'',src,list:X.holders};
+ c.log.unshift({at:today(),src,n});c.log=c.log.slice(0,40);
+ return {c,n,src,years:Object.keys(X.annual).sort()};
+}
+const normFY=s=>{if(!s)return '';s=String(s).trim();let m=s.match(/(\d{4})\s*[-/年.]\s*(\d{1,2})/);if(m)return `${m[1]}-${pad2(m[2])}`;return ''};
+function mergeAI(J,targetId){
+ if(typeof J!=='object'||!J)throw new Error('JSONの形が違います');
+ const C=J.company||{};const info={name:C.name||'',code:String(C.code||'').replace(/\D*$/,'').slice(0,4),std:C.accountingStandard||'',fyEndM:+C.fiscalYearEndMonth||0};
+ const c=(targetId&&co(targetId))||findCompany(info)||newCompany(info);fillInfo(c,info);
+ if(C.industry&&!c.industry)c.industry=C.industry;
+ const docs=Array.isArray(J.documents)?J.documents.join('・'):(J.documents||'');
+ const src='AI読取'+(docs?`（${docs}）`:'');const date=normFY(J.asOf)?J.asOf:today();let n=0;
+ for(const r of J.annual||[]){const fy=normFY(r.fy);if(!fy)continue;for(const m of M){const v=toNum(r[m.k]);if(v!=null&&setV(c.annual,fy,m.k,v,src+(r.source?' '+r.source:''),1,date))n++}}
+ for(const r of J.quarters||[]){const fy=normFY(r.fy),q=+r.q;if(!fy||!(q>=1&&q<=3))continue;for(const m of M){const v=toNum(r[m.k]);if(v!=null&&setV(c.quarters,fy+'|Q'+q,m.k,v,src,1,date))n++}}
+ for(const r of J.forecasts||[]){const t=normFY(r.target);if(!t)continue;const vals={};for(const k of ['sales','op','ordinary','pretax','net','eps','dps'])if(toNum(r[k])!=null)vals[k]=toNum(r[k]);if(!Object.keys(vals).length)continue;const ann=(String(r.announced||'').match(/\d{4}-\d{2}-\d{2}/)||[today()])[0];
+  const ex=c.forecasts.find(f=>f.target===t&&f.announced===ann);const rec={id:ex?.id||uid(),target:t,announced:ann,kind:r.kind||'会社予想',src:src+(r.source?' '+r.source:''),values:vals};if(ex)Object.assign(ex,rec);else c.forecasts.push(rec);n++}
+ for(const r of J.segments||[]){const fy=normFY(r.fy);if(!fy||!r.name)continue;const S=c.segments[fy]??={};S[r.name]={sales:toNum(r.sales),profit:toNum(r.profit)};n++}
+ if(J.plan&&(J.plan.name||J.plan.targets)){const P=J.plan;c.plan={name:P.name||'中期経営計画',period:P.period||'',targetFy:normFY(P.targetFy)||'',targets:Object.fromEntries(Object.entries(P.targets||{}).map(([k,v])=>[k,toNum(v)]).filter(([,v])=>v!=null)),strategies:(P.keyStrategies||P.strategies||[]).filter(Boolean),src};n++}
+ if(J.outlook&&(J.outlook.summary||(J.outlook.drivers||[]).length)){const O=J.outlook;c.outlook={asOf:O.asOf||J.asOf||'',summary:O.summary||'',drivers:(O.drivers||[]).filter(Boolean),risks:(O.risks||[]).filter(Boolean),message:O.managementMessage||O.management_message||'',src};n++}
+ if(J.industry&&(J.industry.name||J.industry.trend)){const I=J.industry;if(I.name&&!c.groupId)c.groupId=groupByName(I.name);const g=DB.groups.find(g=>g.id===c.groupId);if(g){const add=[I.trend&&'【業界の動向】'+I.trend,I.position&&'【この会社の位置づけ】'+I.position,(I.competitors||[]).length&&'【主な競合】'+I.competitors.join('、')].filter(Boolean).join('\n');if(add&&!(g.memo||'').includes(add.slice(0,40)))g.memo=((g.memo?g.memo+'\n\n':'')+add+`\n（${src}・${date}）`).trim();
+   for(const r of I.marketSize||[]){const y=String(r.year||r.fy||'').slice(0,4);const v=toNum(r.value);if(y&&v!=null){const ex=g.market.find(m=>m.year===y);const rec={year:y,value:v,unit:r.unit||'億円',source:r.source||src};if(ex)Object.assign(ex,rec);else g.market.push(rec)}}}n++}
+ if(J.profile){const P=J.profile;const map={business:'business',strengths:'strengths',history:'history',policy:'policy',risks:'risks'};for(const [a,b] of Object.entries(map))if(P[a]){const t=Array.isArray(P[a])?P[a].join('\n'):String(P[a]);if(!c.profile.texts[b]||c.profile.texts[b].src?.startsWith('AI'))c.profile.texts[b]={t,fy:'',src};n++}
+  if(Array.isArray(P.shareholders)&&P.shareholders.length&&!c.profile.holders)c.profile.holders={fy:'',src,list:P.shareholders.map(h=>({name:h.name,ratio:toNum(h.ratio)}))};if(P.website&&!c.profile.web)c.profile.web=P.website}
+ for(const e of J.events||[]){if(!e.title)continue;const dt=String(e.date||'').slice(0,10);if(!c.events.some(x=>x.date===dt&&x.title===e.title)){c.events.push({id:uid(),date:dt,title:e.title,detail:e.detail||''});n++}}
+ c.log.unshift({at:today(),src,n});c.log=c.log.slice(0,40);
+ return {c,n,src};
+}
+
+/* ========== 分析 ========== */
+const g=(c,fy,k)=>{if(!c||!fy)return null;if(MK[k]){const o=c.annual[fy]?.[k];return o?o.v:null}if(DER[k])return DER[k].f(kk=>g(c,fy,kk));return null};
+const fys=c=>Object.keys(c.annual).filter(fy=>Object.values(c.annual[fy]).some(o=>o&&isN(o.v))).sort();
+const latest=c=>{const ys=fys(c).filter(fy=>g(c,fy,'sales')!=null||g(c,fy,'net')!=null);return ys[ys.length-1]||fys(c).slice(-1)[0]||null};
+const prevOf=fy=>shiftKey(fy,-12);
+function growth(c,fy,k){const a=g(c,fy,k),b=g(c,prevOf(fy),k);if(a==null||b==null)return null;if(UNIT(k)==='pct')return{pt:a-b};if(b===0)return null;if(b<0)return{turn:a>=0?'黒字化':'赤字継続'};if(a<0)return{turn:'赤字転落'};return{pct:(a/b-1)*100}}
+function cagr(c,k,n,end){end=end||latest(c);const a=g(c,end,k),b=g(c,shiftKey(end,-12*n),k);return a>0&&b>0?(Math.pow(a/b,1/n)-1)*100:null}
+const fcFor=(c,t)=>c.forecasts.filter(f=>f.target===t).sort((a,b)=>a.announced<b.announced?-1:1);
+const latestFc=(c,t)=>{const a=fcFor(c,t);return a[a.length-1]||null};
+function curTarget(c){const L=latest(c);const ts=[...new Set(c.forecasts.map(f=>f.target))].filter(t=>!L||t>L).sort();return ts[0]||null}
+function chg(k,a,b){if(!isN(a)||!isN(b))return null;if(UNIT(k)==='pct')return{t:`${a-b>=0?'+':''}${(a-b).toFixed(1)}pt`,c:a-b>=0?'up':'dn'};if(b===0)return null;if(b<0&&a>=0)return{t:'黒字化',c:'up'};if(b>0&&a<0)return{t:'赤字転落',c:'dn'};if(b<0)return{t:'赤字',c:'dn'};const r=(a/b-1)*100;return{t:`${r>=0?'+':''}${r.toFixed(1)}%`,c:r>=0?'up':'dn'}}
+function changePoints(c){
+ const out=[];const ys=fys(c);const P=(fy,kind,t,d)=>out.push({fy,kind,t,d:d||''});
+ ys.forEach((fy,i)=>{if(!i)return;const p=prevOf(fy);if(!c.annual[p])return;const G=k=>g(c,fy,k),Q=k=>g(c,p,k);
+  const s=G('sales'),sp=Q('sales'),spp=g(c,prevOf(p),'sales');
+  if(s!=null&&sp>0){const r=(s/sp-1)*100;if(r>=10)P(fy,'up','売上高が大きく伸びた',`前期比+${r.toFixed(1)}%`);else if(r<=-5)P(fy,'dn','売上高が大きく減った',`前期比${r.toFixed(1)}%`);
+   if(spp>0){const r0=(sp/spp-1)*100;if(r0<0&&r>0&&r<10)P(fy,'up','増収に転じた',`前期比+${r.toFixed(1)}%`);if(r0>0&&r<0&&r>-5)P(fy,'dn','減収に転じた',`前期比${r.toFixed(1)}%`)}}
+  const o=G('op'),op=Q('op');if(o!=null&&op!=null){if(op<0&&o>=0)P(fy,'up','営業黒字に転換','');else if(op>0&&o<0)P(fy,'dn','営業赤字に転落','');else if(op>0){const r=(o/op-1)*100;if(r>=20)P(fy,'up','営業利益が大幅に増えた',`前期比+${r.toFixed(0)}%`);else if(r<=-20)P(fy,'dn','営業利益が大幅に減った',`前期比${r.toFixed(0)}%`)}}
+  const nt=G('net'),np=Q('net');if(nt!=null&&np!=null){if(np<0&&nt>=0)P(fy,'up','最終黒字に転換','');else if(np>=0&&nt<0)P(fy,'dn','最終赤字に転落','')}
+  const m=G('opMargin'),mp=Q('opMargin');if(m!=null&&mp!=null&&Math.abs(m-mp)>=2)P(fy,m>mp?'up':'dn',`営業利益率が${m>mp?'改善':'悪化'}`,`${mp.toFixed(1)}% → ${m.toFixed(1)}%`);
+  const e=G('eqRatio'),ep=Q('eqRatio');if(e!=null&&ep!=null&&Math.abs(e-ep)>=5)P(fy,e>ep?'up':'dn',`自己資本比率が${e>ep?'上昇':'低下'}`,`${ep.toFixed(1)}% → ${e.toFixed(1)}%`);
+  const r=G('roe'),rp=Q('roe');if(r!=null&&rp!=null){if(rp<8&&r>=8)P(fy,'up','ROEが8%を上回った',`${r.toFixed(1)}%`);else if(rp>=8&&r<8)P(fy,'dn','ROEが8%を下回った',`${r.toFixed(1)}%`)}
+  const f=G('fcf'),fp=Q('fcf');if(f!=null&&fp!=null&&(f<0)!==(fp<0))P(fy,f>=0?'up':'dn',f>=0?'フリーCFがプラスに':'フリーCFがマイナスに',fv('fcf',f));
+  const dv=G('dps'),dp=Q('dps');if(dv!=null&&dp!=null&&dv!==dp){if(dp===0&&dv>0)P(fy,'up','復配',fv('dps',dv));else if(dv===0)P(fy,'dn','無配に',`${fv('dps',dp)} → 0円`);else P(fy,dv>dp?'up':'dn',dv>dp?'増配':'減配',`${fv('dps',dp)} → ${fv('dps',dv)}`)}
+  const ta=G('totalAssets'),tp=Q('totalAssets');if(ta&&tp&&ta/tp>=1.2)P(fy,'ev','総資産が2割以上増えた','M&Aや大型投資がなかったか確認');
+  const em=G('employees'),emp=Q('employees');if(em&&emp&&Math.abs(em/emp-1)>=0.1)P(fy,'ev',`従業員数が${em>emp?'増':'減'}えた`,`${fv('employees',emp)} → ${fv('employees',em)}`);
+ });
+ for(const fy of ys){const f0=fcFor(c,fy)[0];const a=g(c,fy,'op');if(f0&&isN(f0.values.op)&&isN(a)&&f0.values.op>0){const r=(a/f0.values.op-1)*100;if(r>=10)P(fy,'up','期初予想を上回って着地',`営業利益 予想比+${r.toFixed(0)}%`);else if(r<=-10)P(fy,'dn','期初予想を下回って着地',`営業利益 予想比${r.toFixed(0)}%`)}}
+ for(const e of c.events){const fy=evFY(c,e.date);P(fy,'memo',e.title,e.detail||'');out[out.length-1].date=e.date;out[out.length-1].id=e.id}
+ return out.sort((a,b)=>a.fy<b.fy?1:a.fy>b.fy?-1:0);
+}
+function evFY(c,date){if(!date)return '';const y=+date.slice(0,4),m=+(date.slice(5,7)||1);const em=c.fyEndM||3;return `${m<=em?y:y+1}-${pad2(em)}`}
+function headline(c,L){
+ const s=growth(c,L,'sales'),o=growth(c,L,'op')||growth(c,L,'ordinary'),pk=g(c,L,'op')!=null?'op':'ordinary';
+ let h=fyLabel(L)+'は';
+ if(s&&s.pct!=null&&o){const so=s.pct>=0?'増収':'減収';const oo=o.pct!=null?(o.pct>=0?'増益':'減益'):o.turn==='黒字化'?'黒字転換':o.turn==='赤字転落'?'赤字転落':'赤字';h+=so+(oo.includes('益')?oo:'・'+oo)}
+ else if(s&&s.pct!=null)h+=s.pct>=0?'増収':'減収';else h+='決算データを取り込み済み';
+ const m=g(c,L,'opMargin'),mp=g(c,prevOf(L),'opMargin');if(m!=null)h+=`。営業利益率は${m.toFixed(1)}%`+(mp!=null?(Math.abs(m-mp)<0.3?'で横ばい':m>mp?'に上昇':'に低下'):'');
+ return h;
+}
+function insights(c,L){
+ const P=[];const v=(k,fy=L)=>g(c,fy,k);
+ const s=v('sales'),o=v('op'),n=v('net');
+ if(s!=null){let t=`売上高は${fv('sales',s)}`;const gs=chg('sales',s,v('sales',prevOf(L)));if(gs)t+=`（前期比${gs.t}）`;if(o!=null){t+=`、営業利益は${fv('op',o)}`;const go=chg('op',o,v('op',prevOf(L)));if(go)t+=`（${go.t}）`}if(n!=null){t+=`、当期純利益は${fv('net',n)}`}const c5=cagr(c,'sales',5,L),c3=cagr(c,'sales',3,L);t+='。';if(c5!=null)t+=`過去5年の売上の年平均成長率は${c5>=0?'+':''}${c5.toFixed(1)}%。`;else if(c3!=null)t+=`過去3年の売上の年平均成長率は${c3>=0?'+':''}${c3.toFixed(1)}%。`;P.push(['業績',t])}
+ const m=v('opMargin'),r=v('roe');if(m!=null||r!=null){let t='';if(m!=null)t+=`営業利益率は${m.toFixed(1)}%`;if(r!=null)t+=`${t?'、':''}ROEは${r.toFixed(1)}%で、一般的な目安の8%を${r>=8?'上回っています':'下回っています'}`;P.push(['稼ぐ力',t+'。'])}
+ const e=v('eqRatio'),f=v('fcf'),cf=v('cfo');if(e!=null||f!=null){let t='';if(e!=null)t+=`自己資本比率は${e.toFixed(1)}%で${e>=50?'高め（財務は安定的）':e>=30?'標準的':'低め（借入への依存が大きい）'}`;if(cf!=null)t+=`${t?'。':''}営業CFは${fv('cfo',cf)}`;if(f!=null)t+=`、フリーCFは${fv('fcf',f)}${f<0?'（投資が営業で得た現金を上回った）':''}`;P.push(['財務',t+'。'])}
+ const T=curTarget(c);if(T){const F=latestFc(c,T);const fs=F.values.sales,fo=F.values.op??F.values.ordinary;const ok=F.values.op!=null?'op':'ordinary';let t=`${fyLabel(T)}の会社予想（${F.announced}時点）は`;const parts=[];if(isN(fs)){const x=chg('sales',fs,v('sales'));parts.push(`売上高${fv('sales',fs)}${x?`（${x.t}）`:''}`)}if(isN(fo)){const x=chg(ok,fo,v(ok));parts.push(`${LBL(ok)}${fv(ok,fo)}${x?`（${x.t}）`:''}`)}t+=parts.join('、')+'。';
+  const q=lastQ(c,T);if(q){const a=c.quarters[`${T}|Q${q}`];const pv=a?.[ok]?.v;if(isN(pv)&&isN(fo)&&fo>0)t+=`第${q}四半期までの${LBL(ok)}の進捗率は${(pv/fo*100).toFixed(0)}%（単純な目安は${q*25}%）。`}P.push(['見通し',t])}
+ const cps=changePoints(c).filter(x=>x.fy===L&&x.kind!=='memo');if(cps.length)P.push(['変化点',cps.slice(0,4).map(x=>x.t+(x.d?`（${x.d}）`:'')).join('、')+'。'])
+ return P;
+}
+const lastQ=(c,T)=>{for(const q of [3,2,1])if(c.quarters[`${T}|Q${q}`])return q;return null};
+
+/* ========== 表示の書式 ========== */
+const AU=()=>DB.unit==='oku'?'億円':'百万円';
+const av=v=>DB.unit==='oku'?v/100:v;
+const nf=(x,d)=>x.toLocaleString('ja-JP',{minimumFractionDigits:d,maximumFractionDigits:d});
+function amtStr(v){if(!isN(v))return '—';const x=av(v),a=Math.abs(x);return nf(x,DB.unit==='oku'?(a>=100?0:a>=10?1:2):0)}
+function fv(k,v,unit=true){if(!isN(v))return '—';const u=UNIT(k);let s,uu='';
+ switch(u){case'amt':s=amtStr(v);uu=AU();break;case'pct':s=nf(v,1);uu='%';break;case'yen':s=nf(v,Number.isInteger(Math.round(v*100)/100)?0:2);uu='円';break;case'x':s=nf(v,1);uu='倍';break;case'ppl':s=nf(v,0);uu='人';break;case'man':s=nf(v,0);uu='万円';break;case'yr':s=nf(v,1);uu=k==='avgAge'?'歳':'年';break;default:s=nf(v,1)}
+ return unit?s+uu:s}
+const unitName=k=>({amt:AU(),pct:'%',yen:'円',x:'倍',ppl:'人',man:'万円',yr:k==='avgAge'?'歳':'年'})[UNIT(k)]||'';
+
+/* ========== グラフ（SVGで描画・外部ライブラリなし） ========== */
+const SVGNS='http://www.w3.org/2000/svg';
+const PAL=['var(--pri)','var(--pri2)','#d98c5f','#8d99ae','#3f8f86','#b08968','#7b6d8d','#c9a227','#5c7c99','#a3a380'];
+function niceT(min,max,n){if(!isFinite(min)||!isFinite(max)){min=0;max=1}if(min===max){if(min===0)max=1;else{min=Math.min(0,min);max=Math.max(0,max)||1}}const st0=(max-min)/n;const mag=Math.pow(10,Math.floor(Math.log10(st0)));const st=[1,2,2.5,5,10].map(x=>x*mag).find(x=>x>=st0*0.999)||mag*10;const lo=Math.floor(min/st+1e-9)*st,hi=Math.ceil(max/st-1e-9)*st;const t=[];for(let k=0;lo+k*st<=hi+st*1e-6;k++)t.push(+(lo+k*st).toPrecision(12));return{lo,hi:hi===lo?lo+st:hi,t}}
+function tickFmt(u,v){if(u==='amt'){const x=av(v);return nf(x,Math.abs(x)<10&&Math.round(x)!==x?1:0)}if(u==='raw')return nf(v,Math.round(v)!==v?1:0);return nf(v,Math.abs(v)<10&&Math.round(v)!==v?1:0)}
+const UL={amt:()=>AU(),pct:()=>'%',yen:()=>'円',ppl:()=>'人',man:()=>'万円',x:()=>'倍',idx:()=>'指数',raw:()=>''};
+function comboSVG(sp,W,H,id){
+ const narrow=W<520,n=sp.labels.length,fs=narrow?10:11,bars=sp.bars||[],lines=sp.lines||[];
+ const hasR=lines.some(l=>l.axis==='r');
+ const pl=narrow?40:52,pr=hasR?(narrow?36:46):12,pt=18,pb=24,pw=Math.max(10,W-pl-pr),ph=Math.max(10,H-pt-pb);
+ let lmin=Infinity,lmax=-Infinity;const upd=v=>{if(isN(v)){lmin=Math.min(lmin,v);lmax=Math.max(lmax,v)}};
+ if(sp.stacked){for(let i=0;i<n;i++){let p=0,q=0;bars.forEach(b=>{const v=b.vals[i];if(isN(v)){if(v>=0)p+=v;else q+=v}});upd(p);upd(q)}}else bars.forEach(b=>b.vals.forEach(upd));
+ lines.filter(l=>l.axis!=='r').forEach(l=>l.vals.forEach(upd));if(sp.refL!=null)upd(sp.refL);
+ if(!isFinite(lmin)){lmin=0;lmax=1}
+ if(sp.zero!==false||bars.length){lmin=Math.min(0,lmin);lmax=Math.max(0,lmax)}else{const pad=(lmax-lmin)*0.08||1;lmin-=pad;lmax+=pad}
+ const L=niceT(lmin,lmax,narrow?3:4),y=v=>pt+ph-(v-L.lo)/(L.hi-L.lo)*ph;
+ let R=null,yr=null;if(hasR){let a=Infinity,b=-Infinity;lines.filter(l=>l.axis==='r').forEach(l=>l.vals.forEach(v=>{if(isN(v)){a=Math.min(a,v);b=Math.max(b,v)}}));if(sp.refR!=null){a=Math.min(a,sp.refR);b=Math.max(b,sp.refR)}if(!isFinite(a)){a=0;b=1}if(a>0)a=0;if(b<0)b=0;R=niceT(a,b,narrow?3:4);yr=v=>pt+ph-(v-R.lo)/(R.hi-R.lo)*ph}
+ const gw=pw/Math.max(1,n),x=i=>pl+gw*i+gw/2;
+ let s='<defs>'+bars.map((b,bi)=>`<pattern id="${id}h${bi}" patternUnits="userSpaceOnUse" width="5" height="5" patternTransform="rotate(45)"><rect width="2.2" height="5" style="fill:${b.color}"/></pattern>`).join('')+'</defs>';
+ for(const t of L.t){const yy=y(t).toFixed(1);s+=`<line x1="${pl}" x2="${W-pr}" y1="${yy}" y2="${yy}" style="stroke:${t===0?'var(--sub)':'var(--rule)'};stroke-width:1"/><text x="${pl-6}" y="${(+yy+3.5).toFixed(1)}" text-anchor="end" style="fill:var(--sub);font-size:${fs}px">${tickFmt(sp.ul,t)}</text>`}
+ s+=`<text x="${pl-6}" y="${pt-7}" text-anchor="end" style="fill:var(--sub);font-size:${fs-1}px">${UL[sp.ul]?.()||''}</text>`;
+ if(R){for(const t of R.t)s+=`<text x="${W-pr+6}" y="${(yr(t)+3.5).toFixed(1)}" style="fill:var(--sub);font-size:${fs}px">${tickFmt(sp.ur,t)}</text>`;s+=`<text x="${W-pr+6}" y="${pt-7}" style="fill:var(--sub);font-size:${fs-1}px">${UL[sp.ur]?.()||''}</text>`}
+ const nb=sp.stacked?1:Math.max(1,bars.length),bw=Math.max(2,Math.min(gw*0.72/nb,46));
+ for(let i=0;i<n;i++){const fc=sp.fcIdx!=null&&i>=sp.fcIdx;
+  if(sp.stacked){let p=0,q=0;bars.forEach((b,bi)=>{const v=b.vals[i];if(!isN(v)||v===0)return;const base=v>=0?p:q,top=base+v,y0=y(base),y1=y(top);s+=`<rect x="${(x(i)-bw/2).toFixed(1)}" y="${Math.min(y0,y1).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(.5,Math.abs(y1-y0)).toFixed(1)}" style="fill:${b.color};stroke:var(--bg);stroke-width:.6"/>`;if(v>=0)p=top;else q=top})}
+  else bars.forEach((b,bi)=>{const v=b.vals[i];if(!isN(v))return;const bx=x(i)-nb*bw/2+bi*bw,y0=y(0),y1=y(v);const col=(v<0&&b.neg)?b.neg:b.color;const st=fc?`fill:url(#${id}h${bi});stroke:${col};stroke-dasharray:3 2;stroke-width:1`:`fill:${col}`;s+=`<rect x="${(bx+.5).toFixed(1)}" y="${Math.min(y0,y1).toFixed(1)}" width="${Math.max(1,bw-1).toFixed(1)}" height="${Math.max(.5,Math.abs(y1-y0)).toFixed(1)}" style="${st}"/>`})}
+ if(sp.refL!=null){const yy=y(sp.refL).toFixed(1);s+=`<line x1="${pl}" x2="${W-pr}" y1="${yy}" y2="${yy}" style="stroke:var(--red);stroke-dasharray:4 3;stroke-width:1"/><text x="${W-pr-4}" y="${yy-4}" text-anchor="end" style="fill:var(--red);font-size:${fs}px">${esc(sp.refLabel||'')}</text>`}
+ if(R&&sp.refR!=null){const yy=yr(sp.refR).toFixed(1);s+=`<line x1="${pl}" x2="${W-pr}" y1="${yy}" y2="${yy}" style="stroke:var(--red);stroke-dasharray:4 3;stroke-width:1"/>`}
+ for(const l of lines){const Y=l.axis==='r'?yr:y;let solid='',dash='',prev=null;
+  l.vals.forEach((v,i)=>{if(!isN(v)){prev=null;return}const pt_=`${x(i).toFixed(1)} ${Y(v).toFixed(1)}`;const isF=sp.fcIdx!=null&&i>=sp.fcIdx;if(isF){if(prev)dash+=`M${prev}L${pt_}`}else solid+=(prev?'L':'M')+pt_;prev=pt_});
+  s+=`<path d="${solid}" style="fill:none;stroke:${l.color};stroke-width:2.2;${l.dash?'stroke-dasharray:5 3':''}"/>`;if(dash)s+=`<path d="${dash}" style="fill:none;stroke:${l.color};stroke-width:2;stroke-dasharray:4 3"/>`;
+  if(n<=24)l.vals.forEach((v,i)=>{if(isN(v))s+=`<circle cx="${x(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="${narrow?2.4:3}" style="fill:var(--bg);stroke:${l.color};stroke-width:2"/>`})}
+ const step=Math.ceil(n/(narrow?6:12));
+ sp.labels.forEach((lb,i)=>{if(!(i%step===0||(i===n-1&&(n-1)%step>=step/2)))return;s+=`<text x="${x(i).toFixed(1)}" y="${H-7}" text-anchor="middle" style="fill:${sp.fcIdx!=null&&i>=sp.fcIdx?'var(--pri)':'var(--sub)'};font-size:${fs}px">${esc(lb)}</text>`});
+ for(const m of sp.marks||[]){if(m.i<0||m.i>=n)continue;s+=`<circle cx="${x(m.i).toFixed(1)}" cy="${pt-9}" r="3.5" style="fill:${m.k==='dn'?'var(--red)':m.k==='up'?'var(--pri)':'var(--sub)'}"/>`}
+ for(let i=0;i<n;i++)s+=`<rect class="hit" data-i="${i}" x="${(pl+gw*i).toFixed(1)}" y="${pt}" width="${gw.toFixed(1)}" height="${ph}"/>`;
+ return s;
+}
+function scatterSVG(sp,W,H,id){
+ const narrow=W<520,fs=narrow?10:11,pts=sp.points.map((p,i)=>({...p,i})).filter(p=>isN(p.x)&&isN(p.y));
+ const pl=narrow?40:50,pr=16,pt=22,pb=34,pw=W-pl-pr,ph=H-pt-pb;
+ if(!pts.length)return `<text x="${W/2}" y="${H/2}" text-anchor="middle" style="fill:var(--sub);font-size:13px">比べられるデータがまだありません</text>`;
+ const xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);let x0=Math.min(...xs,sp.refX??Infinity),x1=Math.max(...xs,sp.refX??-Infinity),y0=Math.min(...ys,sp.refY??Infinity),y1=Math.max(...ys,sp.refY??-Infinity);const px=(x1-x0)*.15||2,py=(y1-y0)*.15||2;
+ const X=niceT(x0-px,x1+px,narrow?3:5),Y=niceT(y0-py,y1+py,4),sx=v=>pl+(v-X.lo)/(X.hi-X.lo)*pw,sy=v=>pt+ph-(v-Y.lo)/(Y.hi-Y.lo)*ph;
+ let s='';for(const t of Y.t)s+=`<line x1="${pl}" x2="${W-pr}" y1="${sy(t).toFixed(1)}" y2="${sy(t).toFixed(1)}" style="stroke:${t===0?'var(--sub)':'var(--rule)'}"/><text x="${pl-6}" y="${(sy(t)+3.5).toFixed(1)}" text-anchor="end" style="fill:var(--sub);font-size:${fs}px">${tickFmt(sp.uy,t)}</text>`;
+ for(const t of X.t)s+=`<line x1="${sx(t).toFixed(1)}" x2="${sx(t).toFixed(1)}" y1="${pt}" y2="${pt+ph}" style="stroke:${t===0?'var(--sub)':'var(--rule)'}"/><text x="${sx(t).toFixed(1)}" y="${pt+ph+14}" text-anchor="middle" style="fill:var(--sub);font-size:${fs}px">${tickFmt(sp.ux,t)}</text>`;
+ s+=`<text x="${W-pr}" y="${H-3}" text-anchor="end" style="fill:var(--ink);font-size:${fs}px">${esc(sp.xName)} →</text><text x="${pl-6}" y="${pt-9}" style="fill:var(--ink);font-size:${fs}px">↑ ${esc(sp.yName)}</text>`;
+ if(sp.refX!=null)s+=`<line x1="${sx(sp.refX)}" x2="${sx(sp.refX)}" y1="${pt}" y2="${pt+ph}" style="stroke:var(--sub);stroke-dasharray:4 3"/>`;
+ if(sp.refY!=null)s+=`<line x1="${pl}" x2="${W-pr}" y1="${sy(sp.refY)}" y2="${sy(sp.refY)}" style="stroke:var(--sub);stroke-dasharray:4 3"/>`;
+ const mr=Math.max(...pts.map(p=>p.r||1)),rad=p=>(narrow?5:7)+(narrow?14:22)*Math.sqrt(Math.max(0,p.r||0)/mr);
+ for(const p of [...pts].sort((a,b)=>(b.r||0)-(a.r||0))){const cx=sx(p.x),cy=sy(p.y),r=rad(p),col=p.self?'var(--red)':'var(--pri)';s+=`<circle class="hit" data-i="${p.i}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" style="fill:${col};fill-opacity:${p.self?.55:.32};stroke:${col};stroke-width:1.5"/>`}
+ for(const p of pts){const cx=sx(p.x),cy=sy(p.y),r=rad(p);const right=cx>W*.7;const lb=narrow&&p.label.length>7?p.label.slice(0,7)+'…':p.label;s+=`<text x="${(right?cx-r-4:cx+r+4).toFixed(1)}" y="${(cy+4).toFixed(1)}" text-anchor="${right?'end':'start'}" style="fill:var(--ink);font-size:${fs}px;font-weight:${p.self?700:400};paint-order:stroke;stroke:var(--bg);stroke-width:3px;pointer-events:none">${esc(lb)}</text>`}
+ return s;
+}
+let CHN=0;
+function mount(el,sp){if(!el)return;el._sp=sp;if(!el._cid)el._cid='c'+(++CHN);drawFig(el);if(!el._ro){el._ro=new ResizeObserver(()=>drawFig(el));el._ro.observe(el)}}
+function drawFig(el){const W=el.clientWidth,H=el.clientHeight;if(W<20||H<20)return;const sp=el._sp;el.innerHTML=`<svg xmlns="${SVGNS}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(sp.title||'グラフ')}">${sp.type==='scatter'?scatterSVG(sp,W,H,el._cid):comboSVG(sp,W,H,el._cid)}</svg>`}
+function tipHTML(sp,i){
+ if(sp.type==='scatter'){const p=sp.points[i];return `<b>${esc(p.label)}</b><br>${esc(sp.xName)}：${esc(p.xs??nf(p.x,1))}<br>${esc(sp.yName)}：${esc(p.ys??nf(p.y,1))}${p.rs?`<br>${esc(sp.rName||'')}：${esc(p.rs)}`:''}`}
+ let h=`<b>${esc(sp.tips?.[i]||sp.labels[i])}</b>`;
+ const one=(o)=>{const v=o.vals[i];if(!isN(v))return '';return `<br><span style="color:${o.color.startsWith('var')?'inherit':o.color}">■</span> ${esc(o.name)}：${o.fmt?o.fmt(v):fv(o.k,v)}`};
+ for(const b of sp.bars||[])h+=one(b);for(const l of sp.lines||[])h+=one(l);
+ return h;
+}
+function spark(vals){const v=vals.filter(isN);if(v.length<2)return '';const w=84,h=24,mn=Math.min(...v),mx=Math.max(...v),n=vals.length,Y=x=>(h-3-(x-mn)/((mx-mn)||1)*(h-6)).toFixed(1);let d='';vals.forEach((x,i)=>{if(!isN(x))return;d+=(d?'L':'M')+(i/(n-1)*(w-4)+1).toFixed(1)+' '+Y(x)});const last=vals[n-1];return `<svg class="spk" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><path d="${d}" style="fill:none;stroke:var(--pri);stroke-width:1.5"/>${isN(last)?`<circle cx="${w-3}" cy="${Y(last)}" r="2.5" style="fill:var(--pri)"/>`:''}</svg>`}
+function legendHTML(sp){const it=[];(sp.bars||[]).forEach(b=>it.push(`<span><i style="background:${b.color}"></i>${esc(b.name)}</span>`));(sp.lines||[]).forEach(l=>it.push(`<span><i class="ln" style="background:${l.color}"></i>${esc(l.name)}${l.axis==='r'?'（右目盛）':''}</span>`));if(sp.fcIdx!=null)it.push(`<span><i class="fc"></i>会社予想</span>`);if(sp.refLabel)it.push(`<span><i class="ln" style="background:var(--red)"></i>${esc(sp.refLabel)}</span>`);return `<div class="legend">${it.join('')}</div>`}
+
+/* ========== 画面 ========== */
+function mk(){const ch=[];return{ch,fig:(sp,cls='')=>{const id='f'+uid();ch.push([id,sp]);return `<div class="figbar">${legendHTML(sp)}<span class="ftools noprint"><button class="btn" data-act="figCopy" data-fig="${id}" title="PowerPointやWordに貼り付けられます">画像をコピー</button><button class="btn" data-act="figSave" data-fig="${id}">PNG保存</button></span></div><div class="fig ${cls}" id="${id}"></div>`}}}
+const tTools=(id,extra='')=>`<div class="ttools noprint"><button class="btn s" data-act="tblCopy" data-tid="${id}">表をコピー（Excelに貼れる）</button><button class="btn s" data-act="tblCsv" data-tid="${id}">CSV保存</button>${extra}</div>`;
+const exBtn=()=>`<button class="info" data-ex aria-label="この項目の見方">?</button>`;
+const exBox=t=>`<div class="explain">${t}</div>`;
+const chipsOf=c=>{const gr=DB.groups.find(g=>g.id===c.groupId);return [c.isSelf?'<span class="chip self">自社</span>':'',c.code?`<span class="chip">${esc(c.code)}</span>`:'',gr?`<span class="chip">${esc(gr.name)}</span>`:'',c.fyEndM?`<span class="chip">${c.fyEndM}月決算</span>`:'',c.std?`<span class="chip">${esc(c.std)}</span>`:''].join(' ')};
+function emptyCo(c){return `<section class="sec"><h2>${esc(c.name)}</h2><div class="empty">この会社にはまだ決算の数字がありません。<br>「＋ 資料を取り込む」から有価証券報告書のXBRL／CSV、決算短信のXBRL、またはAIで読み取ったJSONを入れてください。<div style="margin-top:10px"><button class="btn p" data-act="import">資料を取り込む</button> <button class="btn" data-tab="data">データ管理へ</button></div></div></section>`}
+
+function vWelcome(){
+ return {h:`<section class="hero">
+ <div class="heroT"><h1>有報と決算短信を入れると、<br>会社の業績・見通し・立ち位置が1画面に</h1>
+ <p>EDINETやTDnetからダウンロードしたファイルをそのまま入れるだけで、過去の推移、会社予想と進捗、変化点、同業との比較をまとめます。PDFしかない資料は、AIに読ませて貼り戻せます。データはこのブラウザの中だけに保存され、外部には送りません。</p>
+ <div class="row"><button class="btn p" data-act="import">資料を取り込む</button><button class="btn" data-act="demo">架空のデモデータで試す</button><button class="btn" data-tab="data">取れる情報と入手方法</button></div></div>
+ <ol class="steps"><li><b>有価証券報告書（EDINET）</b><span>XBRLかCSVのZIPを入れると、主要指標が最大5年分、事業内容・リスク・大株主などの文章も入ります。古い有報を足すと10年以上の推移に。</span></li>
+ <li><b>決算短信（TDnet）</b><span>XBRLのZIPから実績と「今期の会社予想」、四半期の進捗が入ります。</span></li>
+ <li><b>PDFの資料</b><span>決算説明資料・中期経営計画などは、AI用の指示文をコピーしてPDFと一緒にAIへ渡し、答えのJSONを貼り付けます。</span></li>
+ <li><b>同業他社</b><span>同じ手順で何社か入れ、同じ「グループ」にすると業界内の位置づけが見えます。自社には「自社」の印を付けられます。</span></li></ol></section>
+ <section class="sec"><h2>何に使いますか？<small>目的を選ぶと、集める資料と見る順番を案内します</small></h2>${caseBtns()}</section>`,ch:[]};
+}
+
+function vOverview(c){
+ const {fig,ch}=mk();const L=latest(c);if(!L)return{h:emptyCo(c),ch};
+ const ys=fys(c).slice(-10),T=curTarget(c),F=T?latestFc(c,T):null;
+ let h=`<section class="sec ovh"><div class="ovt"><div><div class="chips">${chipsOf(c)}</div><h1 class="coname">${esc(c.name)}</h1></div><div class="noprint row"><button class="btn s" data-act="print">印刷・PDF</button><button class="btn s" data-act="copySummary">所見をコピー</button></div></div><h2 class="finding">${esc(headline(c,L))}</h2></section>`;
+ const kp=['sales','op','opMargin','net','roe','eqRatio','eps','dps'].filter(k=>g(c,L,k)!=null);
+ h+=`<div class="kpis">`+kp.map(k=>{const v=g(c,L,k),x=chg(k,v,g(c,prevOf(L),k));return `<div class="kpi"><div class="kl">${LBL(k)}</div><div class="kv num">${fv(k,v,false)}<small>${unitName(k)}</small></div><div>${x?`<span class="chip ${x.c}">${x.t}</span>`:'<span class="chip">前期なし</span>'}</div>${spark(ys.map(fy=>g(c,fy,k)))}</div>`}).join('')+`</div><p class="note">${fyLabel(L)}の実績と前期比。小さな線は直近${ys.length}期の推移。</p>`;
+ const pk=ys.some(fy=>g(c,fy,'op')!=null)?'op':'ordinary',mk_=pk==='op'?'opMargin':'ordMargin';
+ const lab=ys.map(fyShort),tips=ys.map(fyLabel),sv=ys.map(fy=>g(c,fy,'sales')),ov=ys.map(fy=>g(c,fy,pk)),mv=ys.map(fy=>g(c,fy,mk_));let fcIdx=null;
+ if(F&&isN(F.values.sales)){lab.push(fyShort(T)+'予');tips.push(fyLabel(T)+'（会社予想）');sv.push(F.values.sales);ov.push(F.values[pk]??null);mv.push(isN(F.values[pk])&&F.values.sales?F.values[pk]/F.values.sales*100:null);fcIdx=lab.length-1}
+ const cps=changePoints(c);const marks=ys.map((fy,i)=>{const a=cps.filter(x=>x.fy===fy&&x.kind!=='memo');return a.length?{i,k:a.some(x=>x.kind==='dn')?'dn':a.some(x=>x.kind==='up')?'up':'ev'}:null}).filter(Boolean);
+ const spec={title:'売上高と利益',labels:lab,tips,bars:[{name:'売上高',k:'sales',vals:sv,color:'var(--pri)'},{name:LBL(pk),k:pk,vals:ov,color:'var(--pri2)',neg:'var(--red)'}],lines:[{name:LBL(mk_),k:mk_,vals:mv,color:'var(--red)',axis:'r'}],ul:'amt',ur:'pct',fcIdx,marks};
+ h+=`<div class="grid2 sec"><div class="card"><h3>売上高・${LBL(pk)}と${LBL(mk_)}${exBtn()}</h3>${exBox('棒が金額（左目盛）、赤い線が利益率（右目盛）。斜線の棒は会社が出している今期の予想です。上の小さな点は、その年に変化点（青＝好転、赤＝悪化）があったことを示します。棒にカーソルを当てると数字が出ます。')}${fig(spec,'tall')}</div>
+ <div>${fcCard(c,T,F,L)}<div class="card"><h3>所見（自動作成）${exBtn()}</h3>${exBox('取り込んだ数字から決まったルールで文章を作っています。AIの推測は入っていません。前期比・5年平均成長率・ROEの目安8%・自己資本比率の水準（50%以上を高め、30%未満を低め）などで判断しています。')}<dl class="ins">${insights(c,L).map(([a,b])=>`<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl></div></div></div>`;
+ const rc=cps.slice(0,8);
+ h+=`<section class="sec"><h2>最近の変化点<small>前期からの大きな動き・会社予想との差・メモ</small><button class="btn s noprint" data-tab="trend" style="margin-left:auto">すべて見る</button></h2>${rc.length?cpList(rc):'<p class="note">2期以上のデータが入ると表示されます。</p>'}</section>`;
+ if(c.outlook)h+=`<section class="sec"><h2>見通し（${esc(c.outlook.asOf||'')}）<small>${esc(c.outlook.src||'')}</small></h2><p class="lead">${esc(c.outlook.summary)}</p>${c.outlook.drivers?.length?`<p class="note">追い風・施策：${esc(c.outlook.drivers.join('／'))}</p>`:''}${c.outlook.risks?.length?`<p class="note">リスク：${esc(c.outlook.risks.join('／'))}</p>`:''}</section>`;
+ h+=proCard();
+ return{h,ch};
+}
+function proCard(){return `<section class="sec noprint pro"><div><b>高機能版（準備中）</b><p>取引先チェック・訪問前の要点・競合比較の<b>1枚レポート</b>をPowerPointと印刷用で作成。有報の「事業等のリスク」「経営方針」の<b>前年からの変化</b>を色分け。訪問時の質問リストなどを作る<b>AI指示文パック</b>つき。</p></div>${PROMO.url&&/^https:\/\//.test(PROMO.url)?`<a class="btn p" href="${esc(PROMO.url)}" target="_blank" rel="noopener noreferrer">${esc(PROMO.label)}</a>`:''}</section>`}
+function cpList(a){return `<ul class="cps">${a.map(x=>`<li class="${x.kind}"><span class="cpy">${x.date?esc(x.date.slice(0,7)):fyShort(x.fy)}</span><b>${esc(x.t)}</b>${x.d?`<span class="note">${esc(x.d)}</span>`:''}${x.kind==='memo'&&x.id?`<button class="btn s noprint" data-act="delEvent" data-id="${x.id}" aria-label="メモを削除">削除</button>`:''}</li>`).join('')}</ul>`}
+function progRow(lbl,a,f,q,prevP){if(!isN(a)||!isN(f)||f<=0)return '';const p=a/f*100,std=q*25;return `<div class="prog"><div class="pl"><span>${lbl}</span><span class="num">${p.toFixed(0)}%</span></div><div class="pbar"><span style="width:${Math.min(100,Math.max(0,p)).toFixed(1)}%"></span><i style="left:${std}%" title="目安${std}%"></i>${isN(prevP)?`<em style="left:${Math.min(100,prevP).toFixed(1)}%" title="前年同期"></em>`:''}</div><div class="note">実績${fv('sales',a)}／予想${fv('sales',f)}・目安${std}%${isN(prevP)?`・前年同期${prevP.toFixed(0)}%`:''}</div></div>`}
+function fcCard(c,T,F,L){
+ if(!F)return `<div class="card"><h3>今期の会社予想</h3><p class="note">決算短信のXBRLを取り込むか、AI読取で会社予想（forecasts）を入れると、ここに今期の予想と進捗率が出ます。</p></div>`;
+ const ks=['sales','op','ordinary','pretax','net','eps','dps'].filter(k=>isN(F.values[k]));
+ let h=`<div class="card"><h3>${fyLabel(T)}の会社予想${exBtn()}</h3>${exBox('会社が決算短信で公表している今期の業績予想です。前期実績との比較で、会社自身が増収増益を見込んでいるかが分かります。修正があれば「見通し」タブに履歴が出ます。')}<table><thead><tr><th></th><th class="n">予想</th><th class="n">前期実績</th><th class="n">増減</th></tr></thead><tbody>`+ks.map(k=>{const p=g(c,L,k),x=chg(k,F.values[k],p);const rg=F.values['range_'+k];return `<tr><td>${LBL(k)}</td><td class="n">${fv(k,F.values[k])}${rg?`<div class="note">${fv(k,rg[0],false)}〜${fv(k,rg[1],false)}</div>`:''}</td><td class="n">${fv(k,p)}</td><td class="n ${x?.c||''}">${x?x.t:'—'}</td></tr>`}).join('')+`</tbody></table><p class="note">${esc(F.announced)}公表・${esc(F.kind||'')}・${esc(F.src||'')}</p>`;
+ const q=lastQ(c,T);if(q){const A=c.quarters[`${T}|Q${q}`],PA=c.quarters[`${prevOf(T)}|Q${q}`];const pp=k=>{const a=PA?.[k]?.v,b=g(c,prevOf(T),k);return isN(a)&&b>0?a/b*100:null};
+  h+=`<h4>第${q}四半期までの進捗</h4>`+['sales','op','ordinary','net'].map(k=>progRow(LBL(k),A?.[k]?.v,F.values[k],q,pp(k))).join('')+`<p class="note">縦線は単純な目安（${q*25}%）、▲は前年同期の進捗率。季節性のある会社は前年と比べるのが確実です。</p>`}
+ return h+'</div>';
+}
+
+function vTrend(c){
+ const {fig,ch}=mk();const all=fys(c);if(!all.length)return{h:emptyCo(c),ch};
+ const ys=ST.range?all.slice(-ST.range):all,lab=ys.map(fyShort),tips=ys.map(fyLabel),S=k=>ys.map(fy=>g(c,fy,k)),has=(...ks)=>ks.some(k=>S(k).some(isN));
+ const cps=changePoints(c),marks=ys.map((fy,i)=>{const a=cps.filter(x=>x.fy===fy&&x.kind!=='memo');return a.length?{i,k:a.some(x=>x.kind==='dn')?'dn':a.some(x=>x.kind==='up')?'up':'ev'}:null}).filter(Boolean);
+ const base={labels:lab,tips,marks};
+ const C=[];
+ if(has('sales','op'))C.push(['売上高・営業利益・営業利益率','売上（濃い棒）が伸びても、利益率（赤線）が下がっていれば「量は増えたが稼ぐ力は落ちた」ことになります。',{...base,bars:[{name:'売上高',k:'sales',vals:S('sales'),color:'var(--pri)'},{name:'営業利益',k:'op',vals:S('op'),color:'var(--pri2)',neg:'var(--red)'}],lines:[{name:'営業利益率',k:'opMargin',vals:S('opMargin'),color:'var(--red)',axis:'r'}],ul:'amt',ur:'pct'}]);
+ if(has('op','ordinary','net'))C.push(['利益の段階','営業利益（本業）→経常利益（本業外を含む）→当期純利益（特別損益・税金の後）。純利益だけが大きく動いた年は、資産売却や減損などの一時的な要因がないか確認します。',{...base,bars:[{name:'営業利益',k:'op',vals:S('op'),color:'var(--pri)',neg:'var(--red)'},{name:'経常利益',k:'ordinary',vals:S('ordinary'),color:'var(--pri2)',neg:'var(--red)'},{name:'当期純利益',k:'net',vals:S('net'),color:'#8d99ae',neg:'var(--red)'}],ul:'amt'}]);
+ if(has('totalAssets','netAssets','eqRatio'))C.push(['財務の安定性','総資産（会社の大きさ）と純資産（返さなくてよいお金）。赤線の自己資本比率が下がるのは、借入を増やしたかM&Aをした時によく起きます。',{...base,bars:[{name:'総資産',k:'totalAssets',vals:S('totalAssets'),color:'var(--pri3)'},{name:'純資産',k:'netAssets',vals:S('netAssets'),color:'var(--pri)'}],lines:[{name:'自己資本比率',k:'eqRatio',vals:S('eqRatio'),color:'var(--red)',axis:'r'}],ul:'amt',ur:'pct'}]);
+ if(has('cfo','cfi','cff'))C.push(['キャッシュ・フロー','健全な会社の典型は「営業CFがプラス、投資CFがマイナス（投資している）、フリーCF（線）がプラス」。フリーCFのマイナスが続く場合は、何に投資しているかを確認します。',{...base,bars:[{name:'営業CF',k:'cfo',vals:S('cfo'),color:'var(--pri)'},{name:'投資CF',k:'cfi',vals:S('cfi'),color:'#d98c5f'},{name:'財務CF',k:'cff',vals:S('cff'),color:'#8d99ae'}],lines:[{name:'フリーCF',k:'fcf',vals:S('fcf'),color:'var(--red)'}],ul:'amt'}]);
+ if(has('eps','dps'))C.push(['1株利益と配当','EPS（1株利益）と1株配当。配当性向（線）が高すぎると、減益の時に減配しやすくなります。株式分割の前後は数字が不連続になります。',{...base,bars:[{name:'EPS',k:'eps',vals:S('eps'),color:'var(--pri3)',neg:'var(--red)'},{name:'1株配当',k:'dps',vals:S('dps'),color:'var(--pri)'}],lines:[{name:'配当性向',k:'payoutCalc',vals:S('payoutCalc'),color:'var(--red)',axis:'r'}],ul:'yen',ur:'pct'}]);
+ if(has('roe','roa'))C.push(['資本効率（ROE・ROA）','ROEは株主のお金に対する利益の割合。日本では8%が一つの目安（点線）とされます。',{...base,lines:[{name:'ROE',k:'roe',vals:S('roe'),color:'var(--pri)'},{name:'ROA',k:'roa',vals:S('roa'),color:'var(--pri2)'}],ul:'pct',refL:8,refLabel:'目安8%'}]);
+ if(has('capex','dep','rd'))C.push(['投資（設備投資・減価償却・研究開発）','設備投資が減価償却費を上回っていれば、設備を増やす（攻めの）投資をしているサインです。',{...base,bars:[{name:'設備投資',k:'capex',vals:S('capex'),color:'var(--pri)'},{name:'減価償却費',k:'dep',vals:S('dep'),color:'var(--pri2)'},{name:'研究開発費',k:'rd',vals:S('rd'),color:'#d98c5f'}],ul:'amt'}]);
+ if(has('employees','avgSalary'))C.push(['人（従業員数・平均年間給与）','従業員数は連結、平均年間給与は提出会社（単体）の数字です。',{...base,bars:[{name:'従業員数',k:'employees',vals:S('employees'),color:'var(--pri3)'}],lines:[{name:'平均年間給与',k:'avgSalary',vals:S('avgSalary'),color:'var(--red)',axis:'r'}],ul:'ppl',ur:'man'}]);
+ let h=`<section class="sec"><h2>業績推移<small>${esc(c.name)}・${fyLabel(ys[0])}〜${fyLabel(ys[ys.length-1])}</small><span class="seg noprint" style="margin-left:auto">${[[5,'5期'],[10,'10期'],[0,'全期間']].map(([n,t])=>`<button class="btn s ${ST.range===n?'on':''}" data-range="${n}">${t}</button>`).join('')}</span></h2>
+ <div class="grid2">${C.map(([t,d,sp])=>`<div class="card"><h3>${esc(t)}${exBtn()}</h3>${exBox(esc(d))}${fig({...sp,title:t})}</div>`).join('')}</div></section>`;
+ h+=tableSec(c,ys,cps);
+ h+=`<section class="sec"><h2>変化点とメモ<small>前期からの大きな動きを自動で拾っています</small><button class="btn s noprint" data-act="addEvent" style="margin-left:auto">＋ メモ（M&A・中計発表など）</button></h2><div class="seg noprint" style="margin-bottom:8px">${[['all','すべて'],['up','好転'],['dn','悪化・注意'],['ev','確認'],['memo','メモ']].map(([k,t])=>`<button class="btn s ${ST.cpFilter===k?'on':''}" data-cpf="${k}">${t}</button>`).join('')}</div>${cpList(cps.filter(x=>ST.cpFilter==='all'||x.kind===ST.cpFilter))||'<p class="note">該当なし</p>'}</section>`;
+ return{h,ch};
+}
+const TROWS=[['損益',['sales','grossProfit','sga','op','opMargin','ordinary','pretax','net','netMargin']],['財務',['totalAssets','netAssets','eqRatio','roe','roa','cash']],['キャッシュ・フロー',['cfo','cfi','cff','fcf','capex','dep','rd']],['1株・株主還元',['eps','bps','dps','payoutCalc','per']],['人',['employees','avgSalary','avgAge','avgTenure','femaleMgr','salesPerEmp']]];
+function tableSec(c,ys,cps){
+ const cpSet=new Set(cps.filter(x=>x.kind!=='memo').map(x=>x.fy));
+ let rows='';for(const [grp,ks] of TROWS){const use=ks.filter(k=>ys.some(fy=>g(c,fy,k)!=null));if(!use.length)continue;rows+=`<tr class="grp"><td colspan="${ys.length+1}">${grp}</td></tr>`;
+  for(const k of use){rows+=`<tr><td>${LBL(k)}<span class="note">（${unitName(k)}）</span></td>`+ys.map(fy=>{const v=g(c,fy,k);const o=c.annual[fy]?.[k];if(ST.tblMode==='y'){const x=chg(k,v,g(c,prevOf(fy),k));return `<td class="n ${x?.c||''}">${x?x.t:'—'}</td>`}return `<td class="n${o&&o.r===1?' ai':o&&o.r===3?' man':''}" title="${esc(o?o.s:(DER[k]?'計算値':''))}">${fv(k,v,false)}</td>`}).join('')+'</tr>'}}
+ return `<section class="sec"><h2>数字の一覧<small>セルにカーソルを当てると出典</small><span class="seg noprint" style="margin-left:auto"><button class="btn s ${ST.tblMode==='v'?'on':''}" data-tbl="v">金額</button><button class="btn s ${ST.tblMode==='y'?'on':''}" data-tbl="y">前期比</button></span></h2>
+ <div class="ttools noprint"><button class="btn s" data-act="copyTable">表をコピー（Excelに貼れる）</button><button class="btn s" data-act="xlsx">Excelファイルで保存（年次・四半期・予想・セグメント）</button><button class="btn s" data-act="csvTable">CSV保存</button></div>
+ <div class="scroll"><table class="dt"><thead><tr><th>指標</th>${ys.map(fy=>`<th class="n">${fyShort(fy)}${cpSet.has(fy)?'<span class="dot"></span>':''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+ <p class="note">「AI」の色の数字はAI読取、「手」の色は手入力の値（確認用）。印のある期は変化点がある期です。金額は${AU()}。</p></section>`;
+}
+
+function vSegment(c){
+ const {fig,ch}=mk();const ys=Object.keys(c.segments).sort().slice(-10);
+ if(!ys.length)return{h:`<section class="sec"><h2>セグメント</h2><div class="empty">セグメント（事業部門）別の数字がまだありません。有価証券報告書のXBRL（ZIP）を取り込むと、注記のセグメント情報から売上と利益を読み取ります。うまく取れない場合は、AI読取の「segments」で入れられます。</div></section>`,ch};
+ const A=n=>c.segAlias[n]||n;const names=[...new Set(ys.flatMap(fy=>Object.keys(c.segments[fy])))];
+ const L=ys[ys.length-1],tot=fy=>Object.values(c.segments[fy]).reduce((s,o)=>s+(isN(o.sales)?o.sales:0),0);
+ const bars=names.map((n,i)=>({name:A(n),vals:ys.map(fy=>{const v=c.segments[fy]?.[n]?.sales;return isN(v)?(ST.segPct?v/tot(fy)*100:v):null}),color:PAL[i%PAL.length],k:ST.segPct?'opMargin':'sales',fmt:ST.segPct?(v=>nf(v,1)+'%'):null}));
+ const pb=names.map((n,i)=>({name:A(n),k:'op',vals:ys.map(fy=>c.segments[fy]?.[n]?.profit??null),color:PAL[i%PAL.length],neg:'var(--red)'}));
+ const lab=ys.map(fyShort),tips=ys.map(fyLabel);
+ let h=`<section class="sec"><h2>セグメント別の売上<small>${esc(c.name)}</small><span class="seg noprint" style="margin-left:auto"><button class="btn s ${!ST.segPct?'on':''}" data-segpct="0">金額</button><button class="btn s ${ST.segPct?'on':''}" data-segpct="1">構成比</button><button class="btn s" data-act="segRename">名前を直す</button></span></h2>
+ <div class="grid2"><div class="card"><h3>売上の内訳${exBtn()}</h3>${exBox('どの事業が会社の売上を支えているか、その比重がどう変わってきたかを見ます。セグメントの区分は会社が途中で変えることがあり、その場合は前後で比べられません。')}${fig({title:'セグメント売上',labels:lab,tips,bars,stacked:true,ul:ST.segPct?'pct':'amt'},'tall')}</div>
+ <div class="card"><h3>セグメント利益${exBtn()}</h3>${exBox('セグメント利益の定義（営業利益ベースか、など）は会社ごとに違います。全社費用を配分していない会社もあります。')}${pb.some(b=>b.vals.some(isN))?fig({title:'セグメント利益',labels:lab,tips,bars:pb,ul:'amt'},'tall'):'<p class="note">利益のデータがありません。</p>'}</div></div></section>`;
+ const T=tot(L);
+ h+=`<section class="sec"><h2>${fyLabel(L)}のセグメント</h2>${tTools('tSeg')}<div class="scroll"><table id="tSeg"><thead><tr><th>セグメント</th><th class="n">売上</th><th class="n">構成比</th><th class="n">前期比</th><th class="n">利益</th><th class="n">利益率</th></tr></thead><tbody>`+names.filter(n=>c.segments[L]?.[n]).map(n=>{const o=c.segments[L][n],p=c.segments[prevOf(L)]?.[n];const x=chg('sales',o.sales,p?.sales);return `<tr><td>${esc(A(n))}</td><td class="n">${fv('sales',o.sales,false)}</td><td class="n">${isN(o.sales)&&T?nf(o.sales/T*100,1)+'%':'—'}</td><td class="n ${x?.c||''}">${x?x.t:'—'}</td><td class="n">${fv('op',o.profit,false)}</td><td class="n">${isN(o.profit)&&o.sales?nf(o.profit/o.sales*100,1)+'%':'—'}</td></tr>`}).join('')+`</tbody></table></div><p class="note">金額は${AU()}。外部顧客への売上を優先しています（取れない場合はセグメント間取引を含む売上）。</p></section>`;
+ return{h,ch};
+}
+
+function vOutlook(c){
+ const {fig,ch}=mk();const L=latest(c),T=curTarget(c);let h='';
+ if(T){const F=latestFc(c,T),hist=fcFor(c,T);
+  h+=`<section class="sec"><h2>${fyLabel(T)}の会社予想</h2><div class="grid2">${fcCard(c,T,F,L)}<div class="card"><h3>予想の修正履歴${exBtn()}</h3>${exBox('期の途中で会社が予想を上げ下げした記録です。上方修正が続く会社は、期初予想を保守的に出す傾向があります。')}${hist.length>1?fig({title:'予想の推移',labels:hist.map(f=>f.announced.slice(2).replace(/-/g,'/')),bars:[],lines:[['sales','var(--pri)'],['op','var(--red)']].filter(([k])=>hist.some(f=>isN(f.values[k]))).map(([k,col])=>({name:LBL(k)+'予想',k,vals:hist.map(f=>f.values[k]??null),color:col,axis:k==='op'?'r':undefined})),ul:'amt',ur:'amt',zero:false}):''}${tTools('tFcH')}<div class="scroll"><table id="tFcH"><thead><tr><th>公表日</th><th>種類</th>${['sales','op','ordinary','net','dps'].map(k=>`<th class="n">${LBL(k)}</th>`).join('')}<th></th></tr></thead><tbody>${hist.map(f=>`<tr><td>${esc(f.announced)}</td><td>${esc(f.kind||'')}</td>${['sales','op','ordinary','net','dps'].map(k=>`<td class="n">${fv(k,f.values[k],false)}</td>`).join('')}<td><button class="btn s noprint" data-act="delFc" data-id="${f.id}">削除</button></td></tr>`).join('')}</tbody></table></div></div></div></section>`}
+ else h+=`<section class="sec"><h2>今期の会社予想</h2><div class="empty">今期の予想がまだありません。決算短信（TDnetのXBRL）を取り込むか、AI読取で決算短信のPDFを読み取ってください。</div></section>`;
+ // 予想の当たり方
+ const acc=fys(c).map(fy=>{const f0=fcFor(c,fy)[0];if(!f0)return null;const r={fy,ann:f0.announced};for(const k of ['sales','op','net']){const a=g(c,fy,k),f=f0.values[k];r[k]=isN(a)&&isN(f)&&f>0?(a/f-1)*100:null}return r}).filter(r=>r&&(isN(r.sales)||isN(r.op)));
+ if(acc.length){const av_=k=>{const v=acc.map(r=>r[k]).filter(isN);return v.length?v.reduce((a,b)=>a+b,0)/v.length:null};const ao=av_('op')??av_('sales');const tend=ao==null?'':ao>3?'期初予想を上回って着地することが多く、予想は保守的な傾向です。':ao<-3?'期初予想を下回って着地することが多く、予想はやや強気な傾向です。':'期初予想に近い着地が多い会社です。';
+  h+=`<section class="sec"><h2>会社予想の当たり方<small>期初予想と実績の差</small></h2><p class="lead">${tend}</p>${tTools('tAcc')}<div class="scroll"><table id="tAcc"><thead><tr><th>決算期</th><th>期初予想の公表日</th><th class="n">売上高</th><th class="n">営業利益</th><th class="n">当期純利益</th></tr></thead><tbody>${acc.map(r=>`<tr><td>${fyLabel(r.fy)}</td><td>${esc(r.ann)}</td>${['sales','op','net'].map(k=>`<td class="n ${isN(r[k])?(r[k]>=0?'up':'dn'):''}">${isN(r[k])?(r[k]>=0?'+':'')+r[k].toFixed(1)+'%':'—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="note">＋は予想を上回った（上振れ）、−は下回った（下振れ）。過去の決算短信を取り込むほど判断材料が増えます。</p></section>`}
+ // 中計
+ const P=c.plan;
+ h+=`<section class="sec"><h2>中期経営計画<button class="btn s noprint" data-act="editPlan" style="margin-left:auto">${P?'編集':'＋ 入力'}</button></h2>`;
+ if(P){const Lf=latest(c);h+=`<p class="lead"><b>${esc(P.name)}</b>${P.period?`（${esc(P.period)}）`:''}${P.targetFy?`・最終年度 ${fyLabel(P.targetFy)}`:''}</p><div class="plan">`+Object.entries(P.targets||{}).map(([k,t])=>{const a=g(c,Lf,k);const unitK=MK[k]||DER[k]?k:'sales';let p=null;if(isN(a)&&isN(t)&&t!==0)p=UNIT(unitK)==='pct'?a/t*100:a/t*100;return `<div class="prog"><div class="pl"><span>${esc(LBL(k))}</span><span class="num">目標 ${fv(unitK,t)}</span></div><div class="pbar"><span style="width:${isN(p)?Math.min(100,Math.max(0,p)).toFixed(1):0}%"></span></div><div class="note">${fyLabel(Lf)}実績 ${fv(unitK,a)}${isN(p)?`・達成率 ${p.toFixed(0)}%`:''}</div></div>`}).join('')+`</div>${P.strategies?.length?`<h4>重点施策</h4><ul>${P.strategies.map(s=>`<li>${esc(s)}</li>`).join('')}</ul>`:''}<p class="note">${esc(P.src||'')}</p>`}
+ else h+=`<p class="note">中期経営計画の数値目標（売上高・営業利益・ROEなど）を入れると、直近実績との差を表示します。中計のPDFをAI読取で読ませると自動で入ります。</p>`;
+ h+='</section>';
+ const O=c.outlook;
+ h+=`<section class="sec"><h2>見通し・リスク（文章）<button class="btn s noprint" data-act="editOutlook" style="margin-left:auto">${O?'編集':'＋ 入力'}</button></h2>`;
+ if(O)h+=`<p class="lead">${esc(O.summary)}</p><div class="grid2"><div><h4>追い風・重点施策</h4><ul>${(O.drivers||[]).map(s=>`<li>${esc(s)}</li>`).join('')||'<li class="note">なし</li>'}</ul></div><div><h4>リスク・懸念</h4><ul>${(O.risks||[]).map(s=>`<li>${esc(s)}</li>`).join('')||'<li class="note">なし</li>'}</ul></div></div>${O.message?`<blockquote>${esc(O.message)}</blockquote>`:''}<p class="note">${esc(O.asOf||'')}・${esc(O.src||'')}</p>`;
+ else h+=`<p class="note">決算短信の「今後の見通し」や決算説明資料をAI読取で読むと、要点がここに入ります。有報の「経営方針」「事業等のリスク」の原文は会社情報タブにあります。</p>`;
+ return{h:h+'</section>',ch};
+}
+
+function peerMembers(c){const gid=ST.group||c?.groupId||'';return gid?DB.companies.filter(x=>x.groupId===gid):DB.companies}
+function vPeers(c){
+ const {fig,ch}=mk();const gid=ST.group||c?.groupId||'';const grp=DB.groups.find(g=>g.id===gid);const mem=peerMembers(c).filter(x=>latest(x));
+ let h=`<section class="sec"><h2>業界・比較<span class="row noprint" style="margin-left:auto"><select class="sel" id="grpSel" aria-label="比べるグループ"><option value="">登録したすべての会社</option>${DB.groups.map(g=>`<option value="${g.id}" ${g.id===gid?'selected':''}>${esc(g.name)}（${DB.companies.filter(x=>x.groupId===g.id).length}社）</option>`).join('')}</select><button class="btn s" data-tab="data" data-jump="grp">グループの設定</button></span></h2>`;
+ if(mem.length<2)return{h:h+`<div class="empty">比べる会社が${mem.length}社しかありません。同業他社の有報や決算短信も取り込み、「データ管理」で同じグループに入れてください。グループの名前は「地図・位置情報」のように自由に付けられます。</div></section>`,ch};
+ const rows=mem.map(x=>{const L=latest(x);const T=curTarget(x),F=T?latestFc(x,T):null;return{c:x,L,sales:g(x,L,'sales'),c3:cagr(x,'sales',3,L),yoy:growth(x,L,'sales')?.pct??null,opm:g(x,L,'opMargin'),roe:g(x,L,'roe'),eq:g(x,L,'eqRatio'),emp:g(x,L,'employees'),spe:g(x,L,'salesPerEmp'),sal:g(x,L,'avgSalary'),fg:F&&isN(F.values.sales)&&g(x,L,'sales')?(F.values.sales/g(x,L,'sales')-1)*100:null}});
+ const cols=[['sales','売上高',r=>fv('sales',r.sales,false)],['yoy','前期比',r=>pc(r.yoy)],['c3','3年平均成長',r=>pc(r.c3)],['opm','営業利益率',r=>isN(r.opm)?nf(r.opm,1)+'%':'—'],['roe','ROE',r=>isN(r.roe)?nf(r.roe,1)+'%':'—'],['eq','自己資本比率',r=>isN(r.eq)?nf(r.eq,1)+'%':'—'],['fg','今期予想の増収率',r=>pc(r.fg)],['emp','従業員数',r=>fv('employees',r.emp,false)],['spe','1人当たり売上',r=>fv('salesPerEmp',r.spe,false)],['sal','平均年間給与',r=>fv('avgSalary',r.sal,false)]];
+ const sk=ST.peerSort,sd=ST.peerDir;rows.sort((a,b)=>{const x=a[sk],y=b[sk];if(!isN(x))return 1;if(!isN(y))return -1;return (x-y)*sd});
+ h+=`${tTools('tPeer')}<div class="scroll"><table class="peer" id="tPeer"><thead><tr><th>会社</th><th>決算期</th>${cols.map(([k,t])=>`<th class="n"><button class="sortb" data-sort="${k}">${t}${sk===k?(sd<0?' ▼':' ▲'):''}</button></th>`).join('')}</tr></thead><tbody>${rows.map((r,i)=>`<tr class="${r.c.isSelf?'self':''}"><td><button class="lnk" data-go="${r.c.id}">${i+1}. ${esc(r.c.name)}</button></td><td>${fyShort(r.L)}</td>${cols.map(([k,,f])=>`<td class="n">${f(r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="note">売上高は${AU()}、1人当たり売上と平均年間給与は万円（平均年間給与は提出会社単体）。各社の最新期で比べています。決算月や会計基準（日本基準とIFRS）が違う会社は、同じ物差しではない点に注意してください。</p></section>`;
+ const med=a=>{const v=a.filter(isN).sort((x,y)=>x-y);return v.length?v[Math.floor(v.length/2)]:null};
+ const pts=rows.map(r=>({label:r.c.name,x:r.c3??r.yoy,y:r.opm,r:r.sales,self:r.c.isSelf,xs:pc(r.c3??r.yoy),ys:isN(r.opm)?nf(r.opm,1)+'%':'—',rs:fv('sales',r.sales)}));
+ h+=`<div class="grid2 sec"><div class="card"><h3>成長性と収益性のマップ${exBtn()}</h3>${exBox('横が売上の伸び（3年の年平均。足りなければ前期比）、縦が営業利益率、円の大きさが売上高。点線は各社の中央値。右上ほど「伸びていて稼げている」位置です。')}${fig({type:'scatter',title:'成長性と収益性',points:pts,xName:'売上の伸び（%）',yName:'営業利益率（%）',rName:'売上高',ux:'pct',uy:'pct',refX:med(pts.map(p=>p.x)),refY:med(pts.map(p=>p.y))},'tall')}</div>`;
+ // 成長指数
+ const allY=[...new Set(mem.flatMap(x=>fys(x).map(fy=>fy.slice(0,4))))].sort().slice(-10);const byY=(x,y)=>{const fy=fys(x).find(f=>f.slice(0,4)===y);return fy?g(x,fy,'sales'):null};
+ const lines=mem.map((x,i)=>{const vals=allY.map(y=>byY(x,y));const b=vals.find(v=>isN(v)&&v>0);return{name:x.name,vals:vals.map(v=>isN(v)&&b?v/b*100:null),color:x.isSelf?'var(--red)':PAL[(i+1)%PAL.length],fmt:v=>nf(v,0)}});
+ h+=`<div class="card"><h3>売上の伸び比べ（最初の年＝100）${exBtn()}</h3>${exBox('会社の大きさが違っても伸び方を比べられるよう、各社の最初の年の売上を100にそろえています。年は決算期の終わる年で並べています。')}${fig({title:'売上の伸び比べ',labels:allY.map(y=>y+'年'),lines,ul:'raw',zero:false},'tall')}</div></div>`;
+ // グループ合計とシェア
+ const tot=allY.map(y=>mem.reduce((s,x)=>s+(byY(x,y)||0),0));
+ const share=mem.map((x,i)=>({name:x.name,vals:allY.map((y,j)=>{const v=byY(x,y);return isN(v)&&tot[j]?v/tot[j]*100:null}),color:x.isSelf?'var(--red)':PAL[(i+1)%PAL.length],fmt:v=>nf(v,1)+'%'}));
+ h+=`<div class="grid2 sec"><div class="card"><h3>登録した会社の合計売上とシェア${exBtn()}</h3>${exBox('登録した会社の売上を積み上げたものです。業界全体ではありませんが、主要な会社を入れておくと業界の動きの目安になります。年によって取り込んだ会社の数が違うとシェアが不連続になります。')}${fig({title:'合計売上とシェア',labels:allY.map(y=>y+'年'),bars:share,stacked:true,ul:'pct'},'tall')}</div>`;
+ const mk2=(grp?.market||[]).slice().sort((a,b)=>a.year<b.year?-1:1);
+ const self=mem.find(x=>x.isSelf)||c;
+ if(mk2.length){const ly=mk2.map(m=>m.year);const shr=ly.map(y=>{const m=mk2.find(z=>z.year===y);const v=byY(self,y);const mv=m.unit==='百万円'?m.value:m.unit==='兆円'?m.value*1e6:m.value*100;return isN(v)&&mv?v/mv*100:null});
+  h+=`<div class="card"><h3>市場規模と${esc(self.name)}のシェア${exBtn()}</h3>${exBox('「データ管理」のグループ設定に入れた市場規模（調査会社のレポートなど）と、その会社の売上から計算したシェアです。市場の定義と会社の売上の範囲が一致しないことが多いので、目安として見てください。')}${fig({title:'市場規模',labels:ly.map(y=>y+'年'),bars:[{name:'市場規模',vals:mk2.map(m=>m.unit==='百万円'?m.value:m.unit==='兆円'?m.value*1e6:m.value*100),color:'var(--pri3)',k:'sales'}],lines:[{name:'シェア',vals:shr,color:'var(--red)',axis:'r',fmt:v=>nf(v,1)+'%'}],ul:'amt',ur:'pct'},'tall')}<p class="note">出典：${esc([...new Set(mk2.map(m=>m.source).filter(Boolean))].join('、'))}</p></div>`}
+ else h+=`<div class="card"><h3>市場規模</h3><p class="note">業界団体や調査会社の市場規模を「データ管理」→グループ設定で年ごとに入れると、市場の伸びとシェアのグラフが出ます。AI読取（業界の動向）でも候補を集められます。</p></div>`;
+ h+='</div>';
+ h+=`<section class="sec"><h2>業界の動向メモ${grp?`<small>${esc(grp.name)}</small>`:''}</h2>${grp?`<textarea class="t memo" data-gmemo="${grp.id}" placeholder="業界の動き、規制、技術の変化、競合の動きなど">${esc(grp.memo||'')}</textarea><p class="note">入力すると自動で保存されます。AI読取（業界の動向）の結果もここに追記されます。</p>`:'<p class="note">グループを選ぶと、グループごとのメモを書けます。</p>'}</section>`;
+ return{h,ch};
+}
+const pc=v=>isN(v)?(v>=0?'+':'')+nf(v,1)+'%':'—';
+
+function vProfile(c){
+ const L=latest(c);const P=c.profile;const tx=P.texts||{};
+ const info=[['会社名',esc(c.name)],['証券コード',esc(c.code||'—')],['EDINETコード',esc(c.edinet||'—')],['グループ（業界）',esc(DB.groups.find(g=>g.id===c.groupId)?.name||'—')],['決算月',c.fyEndM?c.fyEndM+'月':'—'],['会計基準',esc(c.std||'—')],['従業員数（連結）',fv('employees',g(c,L,'employees'))],['平均年齢',fv('avgAge',g(c,L,'avgAge'))],['平均勤続年数',fv('avgTenure',g(c,L,'avgTenure'))],['平均年間給与',fv('avgSalary',g(c,L,'avgSalary'))],['女性管理職比率',fv('femaleMgr',g(c,L,'femaleMgr'))],['Webサイト',P.web?`<a href="${esc(/^https?:\/\//.test(P.web)?P.web:'https://'+P.web)}" rel="noopener" target="_blank">${esc(P.web)}</a>`:'—']];
+ let h=`<section class="sec"><h2>会社情報<small>${esc(c.name)}${L?'・'+fyLabel(L)+'時点':''}</small></h2><div class="grid2"><table class="kv">${info.map(([a,b])=>`<tr><th>${a}</th><td>${b}</td></tr>`).join('')}</table><div>`;
+ const H=P.holders;if(H?.list?.length)h+=`<h3 style="margin-bottom:6px">大株主（上位）</h3><table><thead><tr><th>株主</th><th class="n">持株比率</th></tr></thead><tbody>${H.list.slice(0,10).map(x=>`<tr><td>${esc(x.name)}</td><td class="n">${isN(x.ratio)?nf(x.ratio,2)+'%':'—'}</td></tr>`).join('')}</tbody></table><p class="note">${esc(H.src||'')}</p>`;
+ else h+=`<p class="note">有報のXBRLを取り込むと大株主の一覧が入ります。</p>`;
+ h+=`</div></div></section>`;
+ const keys=[['strengths','強み・特徴（AI読取）'],...TEXTS.map(([k,l])=>[k,l])].filter(([k])=>tx[k]?.t);
+ h+=`<section class="sec"><h2>有報・短信の記載<small>原文を読みやすく整えたもの</small></h2><div class="row noprint" style="margin-bottom:10px"><input class="t" id="txq" placeholder="キーワードで探す（例：自動運転、値上げ、為替）" style="max-width:420px" value="${esc(ST.txq||'')}"><span class="note" id="txhit"></span></div>`;
+ h+=keys.length?keys.map(([k,l],i)=>`<details class="tx" ${i<1?'open':''} data-k="${k}"><summary>${esc(l)}<span class="note">${esc(tx[k].fy?fyShort(tx[k].fy)+' ':'')}${esc(tx[k].src||'')}</span></summary><div class="txb">${esc(tx[k].t)}</div></details>`).join(''):'<div class="empty">文章の情報はまだありません。有価証券報告書のXBRL／CSVには、事業の内容・経営方針・事業等のリスク・経営者による分析などの文章が入っています。</div>';
+ h+=`</section><section class="sec"><h2>社内メモ</h2><textarea class="t memo" data-cmemo="${c.id}" placeholder="取引の状況、担当者、気づいたことなど（このブラウザにだけ保存）">${esc(P.memo||'')}</textarea></section>`;
+ return{h,ch:[]};
+}
+
+/* ========== 目的別ガイド ========== */
+const NEEDS={
+ y5:{l:'過去5期の業績',src:'有価証券報告書（最新の1冊）',how:'imp',ok:c=>fys(c).length>=5},
+ y10:{l:'過去10期の業績',src:'有価証券報告書（最新と5年前の2冊）',how:'imp',ok:c=>fys(c).length>=9},
+ fc:{l:'今期の会社予想',src:'決算短信（最新）',how:'imp',ok:c=>!!curTarget(c)},
+ q:{l:'四半期の実績（進捗率）',src:'四半期の決算短信（最新と前年同期）',how:'imp',ok:c=>{const T=curTarget(c);return !!(T&&lastQ(c,T))}},
+ fchist:{l:'過去の期初予想（予想の当たり方）',src:'過去の決算短信（PDFはAI読取）',how:'ai:tanshin',ok:c=>fys(c).filter(fy=>fcFor(c,fy).length).length>=2},
+ seg:{l:'セグメント別の数字',src:'有価証券報告書のXBRL／決算説明資料',how:'imp',ok:c=>Object.keys(c.segments).length>0},
+ txt:{l:'事業の内容・リスクなどの文章',src:'有価証券報告書のXBRL',how:'imp',ok:c=>!!(c.profile.texts.business||c.profile.texts.risks)},
+ plan:{l:'中期経営計画の目標',src:'中期経営計画・決算説明資料（AI読取）',how:'ai:setsumei',ok:c=>!!c.plan},
+ peers:{l:'同じグループの同業3社以上',src:'競合の有価証券報告書・決算短信',how:'grp',ok:c=>!!c.groupId&&DB.companies.filter(x=>x.groupId===c.groupId&&latest(x)).length>=3},
+ market:{l:'市場規模',src:'業界レポート・統計（AI読取または手入力）',how:'ai:industry',ok:c=>!!DB.groups.find(g=>g.id===c.groupId)?.market?.length},
+ internal:{l:'社内の予算・計画',src:'社内資料（Excelの表を貼り付け・手入力）',how:'fc',ok:c=>c.forecasts.some(f=>/社内|予算/.test(f.kind||''))},
+ outlook:{l:'見通し・リスクの要点',src:'決算短信の「今後の見通し」・決算説明資料（AI読取）',how:'ai:tanshin',ok:c=>!!c.outlook},
+};
+const CASES=[
+ {id:'client',t:'取引先・顧客の状況を確かめる',who:'営業・与信・購買',when:'新規取引の前、年1回の見直し、気になるニュースが出たとき',time:'15分',
+  need:['y5','fc','txt'],
+  look:[['overview','増収・増益が続いているか。所見の「財務」の一文'],['trend','自己資本比率が下がり続けていないか、営業CF・フリーCFのマイナスが続いていないか'],['trend','変化点の赤い印（減収・赤字転落・減配・期初予想の下振れ）'],['outlook','今期の会社予想が前期より悪いか、下方修正の履歴'],['profile','「事業等のリスク」「大株主」（親会社・主要な取引先）']],
+  tip:'赤字が1期だけなら、減損などの一時的な損失のことが多いです。「業績推移」の「利益の段階」で、営業利益（本業）と純利益の差を見ると見分けられます。'},
+ {id:'visit',t:'商談・訪問の前に相手を知る',who:'営業・企画',when:'訪問の前日、提案書を作る前',time:'10分',
+  need:['fc','plan','seg','txt','outlook'],
+  look:[['outlook','中期経営計画の重点施策と、今期の見通し・リスク'],['segment','伸びている事業・縮んでいる事業（どこにお金を使いそうか）'],['profile','「経営方針・対処すべき課題」（相手の困りごと）'],['overview','最近の変化点（雑談・話題のきっかけ）']],
+  tip:'相手の中計の重点施策や「対処すべき課題」に書かれた言葉を、提案の目的にそのまま使うと話が通りやすくなります。'},
+ {id:'rival',t:'競合と比べて業界内の位置を知る',who:'企画・営業・会議資料づくり',when:'事業計画・戦略会議の前、年1回',time:'初回30分、以後は決算ごとに10分',
+  need:['peers','y5','fc','market'],
+  look:[['peers','比較表で、規模・伸び・利益率・ROEの順位（見出しを押すと並べ替え）'],['peers','成長性と収益性のマップでの位置（右上ほど強い）'],['peers','売上の伸び比べ・合計売上に占めるシェアの推移'],['segment','各社の事業の比重の違い（同じ業界でも稼ぎ方が違う）']],
+  tip:'決算月や会計基準（日本基準・IFRS）が違う会社は、同じ物差しではありません。まずは「売上の伸び」と「営業利益率」で比べるのが無難です。'},
+ {id:'self',t:'自社の業績を説明する・予実を追う',who:'経営企画・管理部門・営業管理',when:'四半期の決算ごと、会議資料づくり',time:'10分／四半期',
+  need:['y10','fc','q','fchist','internal'],
+  look:[['outlook','四半期の進捗率と前年同期の比較'],['outlook','会社予想の当たり方（期初予想の癖）'],['trend','10年の推移と変化点・メモ（M&Aや中計の発表）'],['peers','同業の中での位置']],
+  tip:'社内の予算・計画は「データ管理 → 会社予想・社内計画を入力」か、Excelの表の貼り付けで入れます。社内の未公開資料は、社内ルールで認められていないAIに渡さないでください。'},
+ {id:'watch',t:'決算のたびに定点観測する',who:'だれでも',when:'決算発表の日（年4回）',time:'5分／回',
+  need:['fc','q','fchist'],
+  look:[['overview','ひとこと所見と最近の変化点'],['outlook','予想の修正履歴・進捗率'],['trend','変化点とメモ']],
+  tip:'TDnetのXBRLは掲載期間が短いので、発表日にダウンロードして取り込むのを習慣にします。続けるほど「予想の当たり方」の材料が増えます。'},
+ {id:'partner',t:'提携先・新規事業の相手を探す',who:'企画・新規事業',when:'候補を絞り込むとき',time:'20分／社',
+  need:['y5','seg','txt','plan'],
+  look:[['profile','事業の内容・研究開発・リスクを、キーワード（例：自動運転、位置情報、物流）で検索'],['segment','注力している事業の規模と利益率'],['outlook','中計の重点施策（自社と組む理由があるか）'],['trend','研究開発費・設備投資の推移（投資に積極的か）']],
+  tip:'候補を何社か取り込んで同じグループに入れると、「業界・比較」でまとめて比べられます。'},
+];
+function caseBtns(){return `<div class="cases">${CASES.map(k=>`<button class="case-b" data-case="${k.id}" aria-pressed="${PREF.caseId===k.id}"><b>${esc(k.t)}</b><span>${esc(k.who)}・${esc(k.time)}</span></button>`).join('')}</div>`}
+function needAction(n){const h=NEEDS[n].how;if(h==='imp')return `<button class="btn s" data-act="import">取り込む</button>`;if(h==='grp')return `<button class="btn s" data-tab="data" data-jump="grp">グループの設定</button>`;if(h==='fc')return `<button class="btn s" data-act="addFc">入力する</button><button class="btn s" data-act="pasteTsv">Excelから貼る</button>`;if(h.startsWith('ai:'))return `<button class="btn s" data-ai="${h.slice(3)}">AIで読み取る</button>`;return ''}
+function caseMissing(c,k){return c?k.need.filter(n=>!NEEDS[n].ok(c)):k.need}
+function vGuide(c){
+ const k=CASES.find(x=>x.id===PREF.caseId);
+ let h=`<section class="sec"><h2>何に使いますか？<small>目的を選ぶと、集める資料と見る順番を案内します</small></h2>${caseBtns()}</section>`;
+ if(k){const miss=caseMissing(c,k);
+  h+=`<section class="sec"><h2>${esc(k.t)}<small>${esc(k.who)}・${esc(k.when)}・目安${esc(k.time)}</small></h2>
+  <div class="grid2"><div><h3>① 集める資料${c?`<span class="note">（${esc(c.name)}）</span>`:''}</h3><ul class="need">${k.need.map(n=>{const ok=c&&NEEDS[n].ok(c);return `<li><span class="st ${ok?'ok':''}">${ok?'✓':'未'}</span><span class="nm">${esc(NEEDS[n].l)}</span><span class="src">${esc(NEEDS[n].src)}</span>${ok?'':`<span class="noprint">${needAction(n)}</span>`}</li>`}).join('')}</ul>
+  <p class="note">${!c?'会社を取り込むと、そろっているかどうかが自動でチェックされます。':miss.length?`あと${miss.length}つそろうと、この目的で見る画面がすべて埋まります。`:'この目的に必要な資料はそろっています。'}</p></div>
+  <div><h3>② 見る順番</h3><ol class="look">${k.look.map(([t,d])=>`<li>${esc(d)}<button class="btn s noprint" data-tab="${t}">${esc(TABLBL[t])}へ</button></li>`).join('')}</ol><div class="tipbox"><b>コツ：</b>${esc(k.tip)}</div></div></div></section>`}
+ h+=`<section class="sec"><h2>目的ごとに必要な資料（一覧）</h2><div class="scroll"><table class="mx"><thead><tr><th>目的</th>${Object.values(NEEDS).map(n=>`<th>${esc(n.l)}</th>`).join('')}</tr></thead><tbody>${CASES.map(x=>`<tr><td><button class="lnk" data-case="${x.id}">${esc(x.t)}</button></td>${Object.keys(NEEDS).map(n=>`<td>${x.need.includes(n)?'●':''}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="note">●の資料をそろえると、その目的で見る画面がすべて埋まります。入手先は「データ管理 → 取れる情報と入手方法」にまとめています。</p></section>`;
+ h+=proCard();
+ return{h,ch:[]};
+}
+const TABLBL={overview:'概要',trend:'業績推移',segment:'セグメント',outlook:'見通し',peers:'業界・比較',profile:'会社情報',guide:'目的別ガイド',data:'データ管理'};
+
+/* ========== データ管理タブ ========== */
+const GUIDE=[
+ ['有価証券報告書','EDINET の「書類検索」で会社名を入れ、有価証券報告書の行の「XBRL」（「CSV」があればそれでも可）をダウンロード。ZIPのまま入れます','XBRL／CSV（ZIP）','主要な経営指標の5年分（売上高・経常利益・純利益・総資産・純資産・自己資本比率・ROE・PER・EPS・BPS・配当・配当性向・キャッシュフロー・従業員数）、財務諸表（当期と前期：営業利益・設備投資・減価償却など）、セグメント別の売上と利益、平均年齢・勤続年数・年間給与、女性管理職比率、大株主、事業の内容・沿革・経営方針・事業等のリスク・経営者による分析・研究開発などの文章','年1回（決算日から3か月以内。3月決算は6月下旬）'],
+ ['半期報告書','EDINET（2024年4月以降、四半期報告書に代わって上期だけ提出）','XBRL／CSV（ZIP）','上期（6か月）の実績','年1回'],
+ ['決算短信','TDnet の適時開示情報閲覧サービスで、決算短信の行の「XBRL」をダウンロード。直近の分しか載っていないので、決算のたびに取っておくのがおすすめ。過去の分は会社のIRサイトのPDFをAI読取で','XBRL（ZIP）／PDF','実績（売上高・営業利益・経常利益・純利益・EPS・総資産・純資産・自己資本比率・キャッシュフロー・配当）、今期の会社予想（幅のある予想は中央値）、四半期の累計実績と進捗、「経営成績等の概況」の文章','四半期ごと（決算日から45日以内が目安）'],
+ ['業績予想の修正','TDnet','XBRL（ZIP）','修正後の会社予想（修正の履歴として並びます）','随時'],
+ ['決算説明資料・中期経営計画','会社のIRサイト','PDF → AI読取','中計の数値目標、セグメント別の実績と計画、経営陣が強調する施策・リスク、独自のKPI','四半期・随時'],
+ ['業界レポート・統計','業界団体、官公庁の統計、調査会社','Web／PDF → AI読取・手入力','市場規模の推移、業界の動向、主な競合（グループ設定の市場規模に入れるとシェアを計算）','年1回程度'],
+ ['自社の社内資料','社内','Excel → 表の貼り付け','予算・社内計画・独自の指標（社内資料を外部のAIに渡すときは社内ルールに従ってください）','随時'],
+];
+const AI_TYPES={
+ tanshin:['決算短信','決算短信（PDF）を読みます。1ページ目の表から、当期と前期の実績を annual に、「業績予想」を forecasts に入れてください（予想に幅がある場合は下限と上限の中間値）。四半期決算短信の場合は、累計期間の実績を quarters（q＝1,2,3）に、通期の予想を forecasts に入れてください。「経営成績等の概況」「今後の見通し」の要点を outlook にまとめてください。'],
+ yuho:['有価証券報告書','有価証券報告書（PDF）を読みます。「主要な経営指標等の推移」の5年分を annual に入れてください（連結を優先。連結がない会社は提出会社）。日本基準の会社はこの表に営業利益がないので、連結損益計算書の当期・前期の営業利益も annual に入れてください。セグメント情報を segments に、「事業の内容」「経営方針、経営環境及び対処すべき課題等」の要点を profile と outlook に、「事業等のリスク」の主なものを outlook.risks に、大株主の上位を profile.shareholders に入れてください。'],
+ setsumei:['決算説明資料・中期経営計画','決算説明資料や中期経営計画（PDF）を読みます。中期経営計画の数値目標を plan に、セグメント別の実績と計画を segments に、経営陣が強調している見通し・施策・リスクを outlook に入れてください。annual には資料に載っている確定した実績だけを入れ、計画値は入れないでください。'],
+ industry:['業界の動向（Web検索できるAI向け）','Web検索を使って、この会社が属する業界の最近3〜5年の動向、市場規模の推移（できるだけ5年以上、出典つき）、主な競合と業界内での位置づけを調べ、industry を中心にまとめてください。数値は出典のあるものだけにし、出典名とURLを source に書いてください。推測で埋めないでください。'],
+};
+const SCHEMA=`{
+  "company": {"name": "株式会社〇〇", "code": "証券コード4桁", "fiscalYearEndMonth": 3, "accountingStandard": "日本基準 / IFRS / 米国基準", "industry": "業種"},
+  "documents": ["読んだ資料の名前（例：2027年3月期 第2四半期決算短信）"],
+  "asOf": "資料の日付 YYYY-MM-DD",
+  "annual": [{"fy": "2026-03", "sales": null, "op": null, "ordinary": null, "pretax": null, "net": null, "totalAssets": null, "netAssets": null, "equityRatio": null, "roe": null, "eps": null, "bps": null, "dps": null, "payout": null, "cfo": null, "cfi": null, "cff": null, "cash": null, "capex": null, "dep": null, "rd": null, "employees": null, "source": "p.1"}],
+  "quarters": [{"fy": "2027-03", "q": 2, "sales": null, "op": null, "ordinary": null, "net": null}],
+  "forecasts": [{"target": "2027-03", "announced": "YYYY-MM-DD", "kind": "期初予想 / 予想修正", "sales": null, "op": null, "ordinary": null, "net": null, "eps": null, "dps": null, "source": "p.1"}],
+  "segments": [{"fy": "2026-03", "name": "セグメント名", "sales": null, "profit": null}],
+  "plan": {"name": "計画の名前", "period": "対象期間", "targetFy": "最終年度 YYYY-MM", "targets": {"sales": null, "op": null, "opMargin": null, "roe": null}, "keyStrategies": ["重点施策"]},
+  "outlook": {"asOf": "YYYY-MM-DD", "summary": "見通しの要点（150字以内）", "drivers": ["増収増益の要因・重点施策"], "risks": ["リスク・懸念"], "managementMessage": "経営陣の発言の要旨"},
+  "industry": {"name": "業界名", "trend": "業界の動向（200字以内）", "position": "業界内での位置づけ", "competitors": ["主な競合"], "marketSize": [{"year": "2025", "value": null, "unit": "億円", "source": "出典名とURL"}]},
+  "profile": {"business": "事業の内容の要約", "strengths": "強み・特徴", "shareholders": [{"name": "株主名", "ratio": null}], "website": "https://"},
+  "events": [{"date": "YYYY-MM", "title": "M&A・新中計の発表・社長交代などの出来事", "detail": ""}]
+}`;
+function aiPrompt(type,c){
+ const [nm,body]=AI_TYPES[type];
+ return `あなたは日本企業の開示資料から数値と要点を正確に抜き出すアシスタントです。
+${c?`対象の会社：${c.name}${c.code?`（証券コード ${c.code}）`:''}\n`:''}資料の種類：${nm}
+
+${body}
+
+【ルール】
+- 金額はすべて「百万円」に換算する（千円なら÷1000、億円なら×100）。
+- 1株当たりの値（eps・bps・dps）は「円」、比率（equityRatio・roe・payout・opMargin）は「%」の数値（12.3% → 12.3）。
+- 損失やマイナス（△や▲）は負の数にする（△1,234 → -1234）。
+- 決算期は決算月で "YYYY-MM" と書く（2026年3月期 → "2026-03"）。
+- 連結の数値を優先する。連結財務諸表がない会社は個別の数値。
+- 資料に書かれていない値は null にする。計算や推測で埋めない。
+- 該当しない項目（例：資料に中計がない）は、そのキーごと省いてよい。
+- 文章の項目は資料の内容だけを短く要約し、資料にないことは書かない。
+- source には資料名とページを短く書く。
+- 出力は下の形のJSONだけにする（前後の説明文は不要）。
+
+${SCHEMA}`;
+}
+function vData(c){
+ const all=DB.companies;
+ let h=`<section class="sec" id="s-imp"><h2>資料を取り込む</h2>
+ <div class="drop" data-drop><b>ここにファイルをドロップ</b>（画面のどこに落としても取り込めます）<br><span class="note">EDINET・TDnetのZIPはそのまま／AI読取のJSON／バックアップ／Excelの表（CSV・TSV）</span><div class="row" style="justify-content:center;margin-top:10px"><button class="btn p" data-act="pick">ファイルを選ぶ</button><select class="sel" id="impTarget" aria-label="取り込み先"><option value="">取り込み先：自動（会社名・証券コードで判定）</option>${all.map(x=>`<option value="${x.id}">取り込み先：${esc(x.name)}</option>`).join('')}</select></div></div>
+ ${ST.lastLog?`<div class="log">${ST.lastLog}</div>`:''}</section>`;
+ h+=`<section class="sec" id="s-ai"><h2>PDFをAIで読み取る<small>指示文をコピー → PDFと一緒にAIへ → 返ってきたJSONを貼り付け</small></h2>
+ <div class="grid2"><div><label class="f" for="aiType">資料の種類</label><select class="t" id="aiType">${Object.entries(AI_TYPES).map(([k,[n]])=>`<option value="${k}" ${ST.aiType===k?'selected':''}>${n}</option>`).join('')}</select>
+ <label class="f">AIへの指示文${c?`（${esc(c.name)}向け）`:''}</label><textarea class="t" id="aiPrompt" readonly style="min-height:220px">${esc(aiPrompt(ST.aiType,c))}</textarea><div class="row"><button class="btn p" data-act="aiCopy">指示文をコピー</button></div>
+ <p class="note">Claudeなどのチャットに、この指示文と資料のPDFを一緒に渡してください。会社の規程で認められたAIを使い、社内の未公開資料を外部のAIに渡すときは社内ルールに従ってください。このアプリ自体はAIにも外部にも通信しません。</p></div>
+ <div><label class="f" for="aiJson">AIの答え（JSON）を貼り付け</label><textarea class="t" id="aiJson" style="min-height:268px" placeholder='{"company": {...}, "annual": [...] }'></textarea><div class="row"><button class="btn p" data-act="aiImport">取り込む</button><span class="note">「\`\`\`json」などの囲みが付いていても大丈夫です。数字はXBRLで取り込んだ値を上書きしません。</span></div></div></div></section>`;
+ h+=`<section class="sec" id="s-guide"><h2>取れる情報と入手方法</h2><div class="scroll"><table class="guide stack"><thead><tr><th>資料</th><th>入手先・方法</th><th>形式</th><th>このアプリに入る情報</th><th>更新</th></tr></thead><tbody>${GUIDE.map(r=>`<tr>${r.map((x,i)=>`<td>${i===0?`<b>${esc(x)}</b>`:esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+ <ul class="note tips"><li>最新の有報1冊で5期分の主要指標が入ります。5年前の有報も足すと10期分になります。日本基準の会社の営業利益は有報の財務諸表から当期・前期の2期分ずつ入るため、毎年の有報か決算短信をそろえると途切れません。</li><li>同じ期の数字が複数の資料にある場合は、新しい資料の値（訂正後の値）を使います。優先順位は「手入力 ＞ XBRL ＞ AI読取」です。</li><li>EDINET: <a href="https://disclosure2.edinet-fsa.go.jp/" target="_blank" rel="noopener">disclosure2.edinet-fsa.go.jp</a>／TDnet: <a href="https://www.release.tdnet.info/" target="_blank" rel="noopener">www.release.tdnet.info</a></li></ul></section>`;
+ if(c){h+=edSec(c);h+=coSec(c)}
+ h+=grpSec();
+ h+=`<section class="sec" id="s-bk"><h2>保存・表示・バックアップ</h2>
+ <div class="row" style="margin-bottom:12px"><span>データの保存</span><span class="seg"><button class="btn s ${PREF.save!=='local'?'on':''}" data-save="session">このブラウザに保存しない</button><button class="btn s ${PREF.save==='local'?'on':''}" data-save="local">このブラウザに保存する</button></span></div>
+ <p class="note">初めは「保存しない」設定です（タブを閉じると消えます）。続けて使うときは「保存する」にしてください。会社の共用PCでは「保存しない」のまま使い、終わったら「全データをファイルに保存」でバックアップを取るのがおすすめです。</p>
+ <div class="row"><span>金額の単位</span><span class="seg"><button class="btn s ${DB.unit==='oku'?'on':''}" data-unit="oku">億円</button><button class="btn s ${DB.unit!=='oku'?'on':''}" data-unit="mil">百万円</button></span></div>
+ <div class="row" style="margin-top:12px"><button class="btn" data-act="exportJson">全データをファイルに保存</button>${c?`<button class="btn" data-act="xlsx">この会社をExcelで保存</button>`:''}<button class="btn" data-act="copyJson">全データをコピー</button><button class="btn" data-act="pick">バックアップを読み込む</button><button class="btn" data-act="newCompany">＋ 会社を追加（手入力用）</button><button class="btn" data-act="demo">デモデータを追加</button><button class="btn d" data-act="wipe">すべて削除</button></div>
+ <p class="note">データはこのブラウザ（このパソコン）の中だけに保存されます。別のパソコンや同僚と共有するときは「ファイルに保存」したJSONを渡し、相手が読み込んでください。ブラウザの履歴やサイトデータを消すとデータも消えるので、定期的に保存してください。</p></section>`;
+ return{h,ch:[]};
+}
+function edSec(c){
+ const ys=[...new Set([...fys(c),...(ST.addYear?[ST.addYear]:[])])].sort();
+ const rows=M.map(m=>`<tr><td>${m.l}<span class="note">（${m.u==='amt'?'百万円':unitName(m.k)}）</span></td>${ys.map(fy=>{const o=c.annual[fy]?.[m.k];return `<td><input class="ed${o?.r===3?' man':o?.r===1?' ai':''}" inputmode="decimal" data-ed="${fy}|${m.k}" value="${o?+o.v.toFixed(4):''}" title="${esc(o?.s||'')}" aria-label="${fyLabel(fy)} ${m.l}"></td>`}).join('')}</tr>`).join('');
+ return `<section class="sec" id="s-ed"><h2>数字の確認・修正<small>${esc(c.name)}・金額は百万円</small></h2>
+ <div class="row noprint" style="margin-bottom:8px"><input class="t" id="newFy" placeholder="期を追加（例 2027-03）" style="max-width:200px"><button class="btn s" data-act="addYear">列を追加</button><button class="btn s" data-act="pasteTsv">Excelの表を貼り付け</button><button class="btn s" data-act="addFc">会社予想・社内計画を入力</button></div>
+ ${ys.length?`<div class="scroll edw"><table class="edt"><thead><tr><th>指標</th>${ys.map(fy=>`<th>${fyShort(fy)}<button class="x" data-act="delFy" data-fy="${fy}" aria-label="${fyLabel(fy)}を削除">×</button></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`:'<p class="note">まだ期がありません。「期を追加」で列を作るか、Excelの表を貼り付けてください。</p>'}
+ <p class="note">入力した値は「手入力」として、取り込んだ値より優先されます。空にすると削除。色付きの欄はAI読取（橙）・手入力（藍）の値です。</p></section>`;
+}
+function coSec(c){
+ return `<section class="sec" id="s-co"><h2>会社の設定<small>${esc(c.name)}</small></h2><div class="form">
+ <label class="f">会社名<input class="t" data-cf="name" value="${esc(c.name)}"></label>
+ <label class="f">証券コード<input class="t" data-cf="code" value="${esc(c.code)}"></label>
+ <label class="f">EDINETコード<input class="t" data-cf="edinet" value="${esc(c.edinet)}"></label>
+ <label class="f">決算月<select class="t" data-cf="fyEndM">${Array.from({length:12},(_,i)=>`<option ${c.fyEndM===i+1?'selected':''}>${i+1}</option>`).join('')}</select></label>
+ <label class="f">会計基準<input class="t" data-cf="std" value="${esc(c.std)}" placeholder="日本基準／IFRS"></label>
+ <label class="f">グループ（業界）<select class="t" data-cf="groupId"><option value="">なし</option>${DB.groups.map(g=>`<option value="${g.id}" ${c.groupId===g.id?'selected':''}>${esc(g.name)}</option>`).join('')}<option value="__new">＋ 新しいグループ…</option></select></label>
+ <label class="f">Webサイト<input class="t" data-cf="web" value="${esc(c.profile.web||'')}"></label>
+ <label class="f chk"><input type="checkbox" data-cf="isSelf" ${c.isSelf?'checked':''}> 自社として扱う（比較で強調）</label></div>
+ <div class="row" style="margin-top:10px"><button class="btn d" data-act="delCompany">この会社を削除</button></div>
+ ${c.log.length?`<details style="margin-top:10px"><summary class="note">取り込み履歴（${c.log.length}件）</summary><ul class="note">${c.log.map(l=>`<li>${esc(l.at)}：${esc(l.src)}（${l.n}項目）</li>`).join('')}</ul></details>`:''}</section>`;
+}
+function grpSec(){
+ return `<section class="sec" id="s-grp"><h2>グループ（業界）と市場規模<button class="btn s" data-act="addGroup" style="margin-left:auto">＋ グループを追加</button></h2>${DB.groups.length?DB.groups.map(gp=>`<div class="gbox"><div class="row"><input class="t" data-gf="${gp.id}|name" value="${esc(gp.name)}" style="max-width:320px" aria-label="グループ名"><span class="note">${DB.companies.filter(x=>x.groupId===gp.id).map(x=>esc(x.name)).join('、')||'所属する会社なし'}</span><button class="btn s d" data-act="delGroup" data-id="${gp.id}" style="margin-left:auto">削除</button></div>
+ <table class="mk"><thead><tr><th>年</th><th class="n">市場規模</th><th>単位</th><th>出典</th><th></th></tr></thead><tbody>${(gp.market||[]).slice().sort((a,b)=>a.year<b.year?-1:1).map(m=>`<tr><td>${esc(m.year)}</td><td class="n">${nf(m.value,0)}</td><td>${esc(m.unit)}</td><td>${esc(m.source||'')}</td><td><button class="btn s" data-act="delMarket" data-id="${gp.id}" data-y="${esc(m.year)}">削除</button></td></tr>`).join('')}
+ <tr class="noprint"><td><input class="t" placeholder="2025" data-mk="${gp.id}|year" inputmode="numeric"></td><td><input class="t" placeholder="3200" data-mk="${gp.id}|value" inputmode="decimal"></td><td><select class="t" data-mk="${gp.id}|unit"><option>億円</option><option>百万円</option><option>兆円</option></select></td><td><input class="t" placeholder="出典" data-mk="${gp.id}|source"></td><td><button class="btn s" data-act="addMarket" data-id="${gp.id}">追加</button></td></tr></tbody></table></div>`).join(''):'<p class="note">同業他社をまとめる「グループ」を作ると、業界・比較タブでその中だけを比べられます。</p>'}</section>`;
+}
+
+/* ========== 取り込み処理 ========== */
+function parseJsonLoose(t){t=String(t||'').trim().replace(/^﻿/,'');const m=t.match(/```(?:json)?\s*([\s\S]*?)```/);if(m)t=m[1].trim();const a=t.indexOf('{'),b=t.lastIndexOf('}'),a2=t.indexOf('[');if(a2>=0&&(a<0||a2<a)){return JSON.parse(t.slice(a2,t.lastIndexOf(']')+1))}if(a>=0&&b>a)t=t.slice(a,b+1);return JSON.parse(t)}
+async function handleJson(obj,targetId,fname){
+ if(obj&&obj.app==='kigyo-karte'&&Array.isArray(obj.companies)){
+  const mode=await choose('バックアップの読み込み',`${esc(fname||'')}には${obj.companies.length}社のデータがあります。今のデータとどうしますか？`,[['merge','今のデータに追加（同じIDの会社は置き換え）'],['replace','今のデータを消して置き換え']]);
+  if(!mode)return[{file:fname,ok:false,msg:'中止しました'}];
+  if(mode==='replace'){DB={v:1,companies:[],groups:[],unit:DB.unit}}
+  for(const g of obj.groups||[]){const i=DB.groups.findIndex(x=>x.id===g.id);if(i>=0)DB.groups[i]=g;else DB.groups.push(g)}
+  for(const c of obj.companies){const i=DB.companies.findIndex(x=>x.id===c.id);if(i>=0)DB.companies[i]=c;else DB.companies.push(c)}
+  ST.cur=DB.companies.find(c=>c.isSelf)?.id||DB.companies[0]?.id;return[{file:fname,ok:true,msg:`バックアップから${obj.companies.length}社を読み込みました`}]}
+ const arr=Array.isArray(obj)?obj:[obj];const out=[];
+ for(const J of arr){const r=mergeAI(J,targetId);ST.cur=r.c.id;out.push({file:fname,ok:true,msg:`${r.c.name}：AI読取から${r.n}項目`})}
+ return out;
+}
+async function importFiles(files,targetId){
+ const res=[];toast('読み込み中…',60000);
+ for(const file of files){const fn=file.name;
+  try{const buf=new Uint8Array(await file.arrayBuffer());const low=fn.toLowerCase();
+   if(low.endsWith('.zip')){const ents=await unzip(buf.buffer);const docs=await readDocFromZip(ents);if(!docs.length)throw new Error('XBRL・CSVが見つかりませんでした（EDINET・TDnetのZIPか確認してください）');
+    for(const d of docs){const X=extract(d.facts,d.ctx,d.labels);const dm=fn.match(/(20\d{2})(\d{2})(\d{2})/);const r=mergeX(X,d.kind,{targetId,qual:d.qual,date:d.date||(dm?`${dm[1]}-${dm[2]}-${dm[3]}`:'')});ST.cur=r.c.id;res.push({file:fn,ok:r.n>0,msg:r.n?`${r.c.name}：${r.src}から${r.n}項目${r.years.length?`（実績 ${r.years.map(fyShort).join('・')}）`:''}`:`${r.c.name}：読み取れる数字がありませんでした`})}}
+   else{const txt=decodeText(buf);
+    if(low.endsWith('.json')||/^\s*[\[{]/.test(txt))res.push(...await handleJson(parseJsonLoose(txt),targetId,fn));
+    else if(/\.(csv|tsv|txt)$/.test(low)){if(/要素ID/.test(txt.slice(0,600))){const d=parseEdinetCsv(txt);const X=extract(d.facts,null,{});const r=mergeX(X,'EDINET CSV',{targetId});ST.cur=r.c.id;res.push({file:fn,ok:true,msg:`${r.c.name}：${r.n}項目`})}else{const c=(targetId&&co(targetId))||co();if(!c)throw new Error('表を入れる会社を先に作ってください');const n=importTable(c,txt,'百万円');res.push({file:fn,ok:n>0,msg:`${c.name}：表から${n}項目（金額は百万円として読み込み）`})}}
+    else if(/\.(htm|html|xhtml)$/.test(low)){const r0=parseIxbrl(txt);if(!r0.facts.length)throw new Error('XBRLのタグがないHTMLです');const X=extract(r0.facts,r0.ctx,{});const r=mergeX(X,'XBRL',{targetId});ST.cur=r.c.id;res.push({file:fn,ok:true,msg:`${r.c.name}：${r.n}項目`})}
+    else if(/\.(xbrl|xml)$/.test(low)){const r0=parseInstance(txt);const X=extract(r0.facts,r0.ctx,{});const r=mergeX(X,'XBRL',{targetId});ST.cur=r.c.id;res.push({file:fn,ok:true,msg:`${r.c.name}：${r.n}項目`})}
+    else throw new Error('対応していない形式です')}}
+  catch(e){console.error(e);res.push({file:fn,ok:false,msg:e.message||String(e)})}}
+ hideToast();save();
+ ST.lastLog=res.map(r=>`<div class="${r.ok?'ok':'ng'}">${r.ok?'✓':'✕'} ${esc(r.file)}：${esc(r.msg)}</div>`).join('');
+ if(res.some(r=>r.ok)&&ST.tab==='data'&&!ST.stayData)ST.tab='overview';
+ render();showLog(res);
+}
+function showLog(res){dlg('取り込み結果',`<div class="log">${ST.lastLog}</div>${res.some(r=>r.ok)?'<p class="note">数字は「業績推移」の一覧表で出典つきで確認できます。違っていれば「データ管理 → 数字の確認・修正」で直せます。</p>':''}`,[{t:'閉じる',cls:'p'}])}
+const ALIAS={'売上高':'sales','売上収益':'sales','営業収益':'sales','売上':'sales','売上総利益':'grossProfit','販管費':'sga','販売費及び一般管理費':'sga','営業利益':'op','経常利益':'ordinary','税引前利益':'pretax','税引前当期純利益':'pretax','当期純利益':'net','純利益':'net','親会社株主に帰属する当期純利益':'net','親会社の所有者に帰属する当期利益':'net','総資産':'totalAssets','総資産額':'totalAssets','資産合計':'totalAssets','純資産':'netAssets','純資産額':'netAssets','資本合計':'netAssets','自己資本比率':'equityRatio','自己資本利益率':'roe','1株当たり当期純利益':'eps','1株当たり純資産':'bps','1株配当':'dps','1株当たり配当額':'dps','配当':'dps','配当金':'dps','営業キャッシュ・フロー':'cfo','営業活動によるキャッシュ・フロー':'cfo','投資活動によるキャッシュ・フロー':'cfi','財務活動によるキャッシュ・フロー':'cff','現金及び現金同等物の期末残高':'cash','設備投資額':'capex','従業員':'employees'};
+function metricOf(s){s=String(s||'').replace(/[（(][^）)]*[）)]/g,'').replace(/[\s　]/g,'');if(MK[s])return s;if(ALIAS[s])return ALIAS[s];const u=s.toUpperCase();if(['ROE','EPS','BPS','PER'].includes(u))return u.toLowerCase();if(u==='営業CF')return'cfo';if(u==='投資CF')return'cfi';if(u==='財務CF')return'cff';const m=M.find(m=>m.l.replace(/（.*?）/g,'')===s);return m?m.k:null}
+function importTable(c,txt,unit){
+ const rows=parseDelim(txt.trim(),txt.includes('\t')?'\t':',').map(r=>r.map(x=>x.trim()));if(rows.length<2)return 0;
+ const f={'百万円':1,'億円':100,'千円':0.001,'円':1e-6}[unit]||1;let n=0;
+ const head=rows[0];const colFy=head.slice(1).map(normFY);
+ const put=(fy,k,raw)=>{const v=toNum(raw);if(!fy||!k||v==null)return;if(setV(c.annual,fy,k,MK[k].u==='amt'?v*f:v,'手入力（表）',3,today()))n++};
+ if(colFy.filter(Boolean).length>=1){for(const r of rows.slice(1)){const k=metricOf(r[0]);r.slice(1).forEach((x,i)=>put(colFy[i],k,x))}}
+ else{const ks=head.slice(1).map(metricOf);for(const r of rows.slice(1)){const fy=normFY(r[0]);r.slice(1).forEach((x,i)=>put(fy,ks[i],x))}}
+ save();return n;
+}
+
+/* ========== 書き出し（画像・表・Excel） ========== */
+const LIGHT={bg:'#ffffff',bg2:'#f4f6f9',ink:'#10131a',sub:'#5a6270',rule:'#d9dde4',pri:'#0b4f8a',pri2:'#7fa7cf',pri3:'#c9d9ea',red:'#c1121f',red2:'#f6d5d7'};
+const resolveVars=s=>String(s).replace(/var\(--([\w-]+)\)/g,(m,n)=>LIGHT[n]||'#888');
+const FONT='"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic","Meiryo",sans-serif';
+async function figCanvas(el){
+ const sp=el._sp,W=1200,CH=560,S=2;const c=co();
+ const items=[];(sp.bars||[]).forEach(b=>items.push({t:b.name,col:resolveVars(b.color),k:'bar'}));(sp.lines||[]).forEach(l=>items.push({t:l.name+(l.axis==='r'?'（右目盛）':''),col:resolveVars(l.color),k:'line'}));if(sp.fcIdx!=null)items.push({t:'会社予想',col:LIGHT.pri,k:'fc'});if(sp.refLabel)items.push({t:sp.refLabel,col:LIGHT.red,k:'line'});
+ const inner=resolveVars(sp.type==='scatter'?scatterSVG(sp,W-40,CH,'x'+el._cid):comboSVG(sp,W-40,CH,'x'+el._cid)).replace(/<rect class="hit"[^>]*\/>/g,'');
+ const svg=`<svg xmlns="${SVGNS}" width="${(W-40)*S}" height="${CH*S}" viewBox="0 0 ${W-40} ${CH}" style="font-family:${FONT.replace(/"/g,"'")}">${inner}</svg>`;
+ const img=new Image();img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);await img.decode();
+ const top=items.length?96:64,H=top+CH+44;const cv=document.createElement('canvas');cv.width=W*S;cv.height=H*S;const x=cv.getContext('2d');x.scale(S,S);
+ x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle=LIGHT.ink;x.font=`700 22px ${FONT}`;x.textBaseline='alphabetic';x.fillText(`${c?c.name+'　':''}${sp.title||''}`,24,38);
+ let lx=24;x.font=`14px ${FONT}`;for(const it of items){if(it.k==='bar'){x.fillStyle=it.col;x.fillRect(lx,64,14,10)}else if(it.k==='fc'){x.strokeStyle=it.col;x.setLineDash([3,2]);x.strokeRect(lx,64,14,10);x.setLineDash([])}else{x.fillStyle=it.col;x.fillRect(lx,68,14,3)}x.fillStyle=LIGHT.sub;x.fillText(it.t,lx+20,75);lx+=20+x.measureText(it.t).width+18}
+ x.drawImage(img,20,top,W-40,CH);
+ x.fillStyle=LIGHT.sub;x.font=`12px ${FONT}`;const unit=sp.ul==='amt'||sp.ur==='amt'?`金額の単位：${AU()}　`:'';x.fillText(`${unit}出典：${c?srcSummary(c):''}（企業カルテで作成）`,24,H-16);
+ return cv;
+}
+const srcSummary=c=>{const s=new Set();for(const b of Object.values(c.annual))for(const o of Object.values(b))if(o?.s)s.add(o.s.replace(/（.*$/,'').replace(/\s.*$/,''));return [...s].slice(0,4).join('・')||'有価証券報告書・決算短信'};
+function showImg(url,name){dlg('画像',`<p class="note">自動でコピー・保存できなかったので、画像を右クリック（スマホは長押し）して「画像をコピー」または「画像を保存」を選んでください。</p><img src="${url}" alt="${esc(name)}" style="width:100%;border:1px solid var(--rule)">`,[{t:'閉じる',cls:'p'}])}
+function figCopy(el){
+ const pr=figCanvas(el).then(cv=>new Promise((res,rej)=>{try{cv.toBlob(b=>b?res(b):rej(new Error('blob')),'image/png')}catch(e){rej(e)}}));
+ try{navigator.clipboard.write([new ClipboardItem({'image/png':pr})]).then(()=>toast('画像をコピーしました。PowerPoint・Word・Excelに貼り付けられます'),async()=>{try{const cv=await figCanvas(el);showImg(cv.toDataURL('image/png'),el._sp.title)}catch(e){toast('この環境では画像にできませんでした')}})}
+ catch(e){figCanvas(el).then(cv=>showImg(cv.toDataURL('image/png'),el._sp.title)).catch(()=>toast('この環境では画像にできませんでした'))}
+}
+async function figSave(el){try{const cv=await figCanvas(el);const url=cv.toDataURL('image/png');const c=co();const name=`${c?c.name+'_':''}${el._sp.title||'グラフ'}.png`.replace(/[\\/:*?"<>|]/g,'');
+ try{const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();toast('PNGを保存しました（保存されないときは「画像をコピー」）')}catch(e){showImg(url,name)}}catch(e){toast('この環境では画像にできませんでした')}}
+function tableRows(id){const t=document.getElementById(id);if(!t)return[];return [...t.rows].map(r=>[...r.cells].map(td=>{const cl=td.cloneNode(true);cl.querySelectorAll('button.btn').forEach(b=>b.remove());cl.querySelectorAll('br,div').forEach(b=>b.before(' '));return cl.textContent.replace(/[▼▲]/g,'').replace(/\s+/g,' ').trim()}))}
+const tsvOf=rows=>rows.map(r=>r.map(v=>String(v??'').replace(/\t|\n/g,' ')).join('\t')).join('\n');
+function csvOf(rows){return '﻿'+rows.map(r=>r.map(v=>{let s=String(v??'');if(/^[=+\-@]/.test(s)&&!/^[-+]?[\d.,]+%?$/.test(s))s="'"+s;return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s}).join(',')).join('\r\n')}
+function saveBlob(name,blob,fallbackText){try{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},3000);toast('保存しました（保存されない場合は「コピー」を使ってください）')}catch(e){if(fallbackText)copyText(fallbackText);else toast('この環境では保存できません')}}
+const fnSafe=s=>String(s).replace(/[\\/:*?"<>|]/g,'');
+// xlsx（無圧縮zip。数値は数値のセルで書く）
+const CRC_T=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(u8){let c=0xFFFFFFFF;for(let i=0;i<u8.length;i++)c=CRC_T[(c^u8[i])&0xFF]^(c>>>8);return (c^0xFFFFFFFF)>>>0}
+function makeZip(files,type){const enc=new TextEncoder(),parts=[],central=[];let off=0;
+ for(const f of files){const nm=enc.encode(f.name),d=typeof f.data==='string'?enc.encode(f.data):f.data,crc=crc32(d);
+  const lh=new Uint8Array(30+nm.length),lv=new DataView(lh.buffer);lv.setUint32(0,0x04034b50,true);lv.setUint16(4,20,true);lv.setUint16(6,0x0800,true);lv.setUint16(12,0x21,true);lv.setUint32(14,crc,true);lv.setUint32(18,d.length,true);lv.setUint32(22,d.length,true);lv.setUint16(26,nm.length,true);lh.set(nm,30);
+  const ch=new Uint8Array(46+nm.length),cv=new DataView(ch.buffer);cv.setUint32(0,0x02014b50,true);cv.setUint16(4,20,true);cv.setUint16(6,20,true);cv.setUint16(8,0x0800,true);cv.setUint16(14,0x21,true);cv.setUint32(16,crc,true);cv.setUint32(20,d.length,true);cv.setUint32(24,d.length,true);cv.setUint16(28,nm.length,true);cv.setUint32(42,off,true);ch.set(nm,46);
+  parts.push(lh,d);central.push(ch);off+=lh.length+d.length}
+ const cs=central.reduce((a,c)=>a+c.length,0),end=new Uint8Array(22),ev=new DataView(end.buffer);ev.setUint32(0,0x06054b50,true);ev.setUint16(8,files.length,true);ev.setUint16(10,files.length,true);ev.setUint32(12,cs,true);ev.setUint32(16,off,true);
+ return new Blob([...parts,...central,end],{type})}
+function makeXlsx(sheets){
+ const e=s=>String(s??'').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+ const cn=i=>{let s='';i++;while(i){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26)}return s};const X='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';const files=[];
+ sheets.forEach((sh,si)=>{const rows=sh.rows.map((r,ri)=>`<row r="${ri+1}">`+r.map((v,ci)=>v===''||v==null?'':(typeof v==='number'&&isFinite(v)?`<c r="${cn(ci)}${ri+1}" s="3"><v>${v}</v></c>`:`<c r="${cn(ci)}${ri+1}" t="inlineStr" s="${ri===0?1:0}"><is><t xml:space="preserve">${e(v)}</t></is></c>`)).join('')+'</row>').join('');
+  const cols='<cols><col min="1" max="1" width="30" customWidth="1"/><col min="2" max="40" width="13" customWidth="1"/></cols>';
+  files.push({name:`xl/worksheets/sheet${si+1}.xml`,data:X+`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>${cols}<sheetData>${rows}</sheetData></worksheet>`})});
+ files.unshift({name:'[Content_Types].xml',data:X+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')+'</Types>'},
+  {name:'_rels/.rels',data:X+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'},
+  {name:'xl/workbook.xml',data:X+'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+sheets.map((s,i)=>`<sheet name="${e(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')+'</sheets></workbook>'},
+  {name:'xl/_rels/workbook.xml.rels',data:X+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')+`<Relationship Id="rId${sheets.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`},
+  {name:'xl/styles.xml',data:X+'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.##"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Yu Gothic"/></font><font><b/><sz val="11"/><name val="Yu Gothic"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDDEBF7"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'});
+ return makeZip(files,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+const r2=v=>isN(v)?Math.round(v*100)/100:'';
+function annualRows(c){const ys=fys(c);const out=[['指標（単位）',...ys.map(fyLabel)]];for(const [grp,ks] of TROWS){out.push(['【'+grp+'】']);for(const k of ks){if(!ys.some(fy=>g(c,fy,k)!=null))continue;out.push([`${LBL(k)}（${UNIT(k)==='amt'?'百万円':unitName(k)}）`,...ys.map(fy=>r2(g(c,fy,k)))])}}return out}
+function companyXlsx(c){
+ const sheets=[{name:'年次',rows:annualRows(c)}];
+ const qk=Object.keys(c.quarters).sort();if(qk.length){const ks=M.filter(m=>qk.some(q=>c.quarters[q][m.k])).map(m=>m.k);sheets.push({name:'四半期（累計）',rows:[['決算期・四半期',...ks.map(k=>`${LBL(k)}（${UNIT(k)==='amt'?'百万円':unitName(k)}）`)],...qk.map(q=>{const [fy,Q]=q.split('|');return [`${fyLabel(fy)} ${Q}`,...ks.map(k=>r2(c.quarters[q][k]?.v))]})]})}
+ if(c.forecasts.length){const ks=['sales','op','ordinary','pretax','net','eps','dps'];sheets.push({name:'会社予想・計画',rows:[['対象の決算期','公表日','種類',...ks.map(k=>`${LBL(k)}（${UNIT(k)==='amt'?'百万円':'円'}）`),'出典'],...c.forecasts.slice().sort((a,b)=>a.target+a.announced<b.target+b.announced?-1:1).map(f=>[fyLabel(f.target),f.announced,f.kind||'',...ks.map(k=>r2(f.values[k])),f.src||''])]})}
+ const sy=Object.keys(c.segments).sort();if(sy.length){const rows=[['決算期','セグメント','売上（百万円）','利益（百万円）']];for(const fy of sy)for(const [n,o] of Object.entries(c.segments[fy]))rows.push([fyLabel(fy),c.segAlias[n]||n,r2(o.sales),r2(o.profit)]);sheets.push({name:'セグメント',rows})}
+ const cp=changePoints(c);if(cp.length)sheets.push({name:'変化点・メモ',rows:[['決算期','内容','詳しく'],...cp.map(x=>[x.date||fyLabel(x.fy),x.t,x.d||''])]});
+ return makeXlsx(sheets);
+}
+
+/* ========== 小さな部品 ========== */
+let toastT=null;function toast(m,ms=2600){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>t.style.display='none',ms)}
+function hideToast(){$('#toast').style.display='none'}
+function dlg(title,body,buttons){const d=$('#dlg');$('#dlgT').textContent=title;$('#dlgB').innerHTML=body;const f=$('#dlgF');f.innerHTML='';
+ for(const b of buttons){const el=document.createElement('button');el.className='btn '+(b.cls||'');el.textContent=b.t;el.onclick=async()=>{const r=b.fn?await b.fn():true;if(r!==false&&d.open)d.close()};f.append(el)}
+ if(!d.open){try{d.showModal()}catch(e){d.setAttribute('open','')}}}
+function choose(title,msg,opts){return new Promise(res=>{let done=false;const fin=v=>{if(!done){done=true;res(v)}};$('#dlg').addEventListener('close',()=>fin(null),{once:true});dlg(title,`<p>${msg}</p>`,[{t:'やめる',fn:()=>fin(null)},...opts.map(([v,t],i)=>({t,cls:i===opts.length-1?'p':'',fn:()=>fin(v)}))])})}
+const ask=(msg,ok='OK')=>choose('確認',esc(msg),[['y',ok]]).then(v=>v==='y');
+function download(name,text,type){try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:type||'application/json'}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},3000);toast('保存しました（保存されない場合は「コピー」を使ってください）')}catch(e){toast('保存できませんでした。「コピー」を使ってください')}}
+async function copyText(t){try{await navigator.clipboard.writeText(t);toast('コピーしました')}catch(e){dlg('コピーしてください',`<p class="note">自動でコピーできなかったので、下の文字を選んでコピーしてください。</p><textarea class="t" style="min-height:260px" readonly>${esc(t)}</textarea>`,[{t:'閉じる',cls:'p'}]);setTimeout(()=>{const ta=$('#dlgB textarea');if(ta){ta.focus();ta.select()}},60)}}
+const linesOf=s=>String(s||'').split(/\n/).map(x=>x.replace(/^[・\-\s]+/,'').trim()).filter(Boolean);
+
+/* ========== 描画 ========== */
+const TABS=['overview','trend','segment','outlook','peers','profile','guide','data'];
+function render(){
+ const sel=$('#coSel');sel.innerHTML=DB.companies.length?DB.companies.map(c=>`<option value="${c.id}" ${c.id===ST.cur?'selected':''}>${esc(c.name)}${c.isSelf?'（自社）':''}</option>`).join(''):'<option value="">会社はまだありません</option>';
+ $$('#tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.t===ST.tab)));
+ const c=co();let r;
+ if(!c&&ST.tab!=='data'&&ST.tab!=='guide')r=vWelcome();
+ else if(!c&&ST.tab==='guide')r=vGuide(null);
+ else r=({overview:vOverview,trend:vTrend,segment:vSegment,outlook:vOutlook,peers:vPeers,profile:vProfile,guide:vGuide,data:vData})[ST.tab](c);
+ renderBanner();
+ const v=$('#view');v.innerHTML=(c?.demo&&ST.tab!=='data'?'<p class="demo">この会社は動作確認用の<b>架空のデモデータ</b>です。実在の企業・数値とは関係ありません。</p>':'')+r.h;
+ for(const [id,sp] of r.ch)mount(document.getElementById(id),sp);
+ if(ST.tab==='profile')filterTexts();
+ if(ST.jump){const el=document.getElementById(ST.jump);ST.jump=null;if(el)el.scrollIntoView({block:'start'})}
+}
+function renderBanner(){const b=$('#banner');if(!b)return;let h='';
+ if(PREF.save!=='local'&&DB.companies.length)h+=`<div class="bn warn"><div>${ST.memOnly?'データが大きく、タブを閉じるまでの一時保存もできていません。':'「このブラウザに保存しない」設定です。タブを閉じるとデータが消えます。'}</div><button class="btn s" data-save="local">このブラウザに保存する</button><button class="btn s" data-act="exportJson">ファイルに保存</button></div>`;
+ const k=CASES.find(x=>x.id===PREF.caseId),c=co();
+ if(k&&c&&ST.tab!=='guide'&&ST.tab!=='data'){const miss=caseMissing(c,k);h+=`<div class="bn case"><div>目的：<b>${esc(k.t)}</b>　${miss.length?`足りない資料 ${miss.length}件（${miss.map(n=>esc(NEEDS[n].l)).join('・')}）`:'必要な資料はそろっています'}</div><button class="btn s" data-tab="guide">見る順番・足りない資料</button><button class="btn s" data-case="">目的を外す</button></div>`}
+ b.innerHTML=h}
+function setTab(t){if(!TABS.includes(t))return;ST.tab=t;try{history.replaceState(null,'','#'+t)}catch(e){}render();window.scrollTo(0,0)}
+function filterTexts(){const q=($('#txq')?.value||'').trim();ST.txq=q;let hit=0;
+ for(const d of $$('details.tx')){const k=d.dataset.k;const c=co();const t=c.profile.texts[k]?.t||'';const b=d.querySelector('.txb');
+  if(!q){b.textContent=t;d.hidden=false;continue}
+  const parts=t.split(q);const n=parts.length-1;hit+=n;d.hidden=!n;if(n){b.innerHTML=parts.map(esc).join(`<mark>${esc(q)}</mark>`);d.open=true}}
+ const h=$('#txhit');if(h)h.textContent=q?`${hit}件`:''}
+function summaryText(c){const L=latest(c);return `【${c.name}】${headline(c,L)}\n`+insights(c,L).map(([a,b])=>`・${a}：${b}`).join('\n')}
+function tableTSV(c){const ys=fys(c);const out=[['指標（単位）',...ys.map(fyLabel)].join('\t')];for(const [,ks] of TROWS)for(const k of ks){if(!ys.some(fy=>g(c,fy,k)!=null))continue;out.push([`${LBL(k)}（${UNIT(k)==='amt'?'百万円':unitName(k)}）`,...ys.map(fy=>{const v=g(c,fy,k);return isN(v)?String(Math.round(v*100)/100):''})].join('\t'))}return out.join('\n')}
+
+/* ========== 入力ダイアログ ========== */
+function editPlan(c){const P=c.plan||{targets:{}};const T=P.targets||{};
+ dlg('中期経営計画',`<label class="f">計画の名前<input class="t" id="pn" value="${esc(P.name||'')}" placeholder="中期経営計画2028"></label><label class="f">対象期間<input class="t" id="pp" value="${esc(P.period||'')}" placeholder="2026年3月期〜2028年3月期"></label><label class="f">最終年度（YYYY-MM）<input class="t" id="pt" value="${esc(P.targetFy||'')}" placeholder="2028-03"></label>
+ <div class="form">${[['sales','売上高（百万円）'],['op','営業利益（百万円）'],['net','当期純利益（百万円）'],['opMargin','営業利益率（%）'],['roe','ROE（%）'],['eps','EPS（円）']].map(([k,l])=>`<label class="f">${l}<input class="t" data-pk="${k}" inputmode="decimal" value="${T[k]??''}"></label>`).join('')}</div>
+ <label class="f">重点施策（1行に1つ）<textarea class="t" id="ps" style="font-family:inherit">${esc((P.strategies||[]).join('\n'))}</textarea></label>`,
+ [{t:'計画を削除',cls:'d',fn:()=>{c.plan=null;save();render()}},{t:'保存',cls:'p',fn:()=>{const t={};$$('[data-pk]').forEach(i=>{const v=toNum(i.value);if(v!=null)t[i.dataset.pk]=v});c.plan={name:$('#pn').value.trim()||'中期経営計画',period:$('#pp').value.trim(),targetFy:normFY($('#pt').value),targets:t,strategies:linesOf($('#ps').value),src:P.src&&P.src.startsWith('AI')?P.src+'（手で修正）':'手入力'};save();render()}}])}
+function editOutlook(c){const O=c.outlook||{};
+ dlg('見通し・リスク',`<label class="f">時点<input class="t" id="oa" value="${esc(O.asOf||today())}"></label><label class="f">要点<textarea class="t" id="os" style="font-family:inherit">${esc(O.summary||'')}</textarea></label><label class="f">追い風・重点施策（1行に1つ）<textarea class="t" id="od" style="font-family:inherit">${esc((O.drivers||[]).join('\n'))}</textarea></label><label class="f">リスク・懸念（1行に1つ）<textarea class="t" id="or" style="font-family:inherit">${esc((O.risks||[]).join('\n'))}</textarea></label><label class="f">経営陣の発言など<textarea class="t" id="om" style="font-family:inherit;min-height:70px">${esc(O.message||'')}</textarea></label>`,
+ [{t:'削除',cls:'d',fn:()=>{c.outlook=null;save();render()}},{t:'保存',cls:'p',fn:()=>{c.outlook={asOf:$('#oa').value.trim(),summary:$('#os').value.trim(),drivers:linesOf($('#od').value),risks:linesOf($('#or').value),message:$('#om').value.trim(),src:O.src&&O.src.startsWith('AI')?O.src+'（手で修正）':'手入力'};save();render()}}])}
+function addEvent(c){dlg('メモを追加',`<p class="note">M&A、新しい中計の発表、社長交代、大型受注、不祥事など、数字の変化の理由になる出来事を残しておくと、推移を見るときに役立ちます。</p><label class="f">年月（YYYY-MM）<input class="t" id="ed" placeholder="2025-05" value="${today().slice(0,7)}"></label><label class="f">出来事<input class="t" id="et" placeholder="〇〇社を買収"></label><label class="f">詳しく（任意）<textarea class="t" id="ex" style="font-family:inherit;min-height:70px"></textarea></label>`,
+ [{t:'追加',cls:'p',fn:()=>{const t=$('#et').value.trim();if(!t){toast('出来事を入れてください');return false}const m=$('#ed').value.match(/(\d{4})\D*(\d{1,2})?/);c.events.push({id:uid(),date:m?`${m[1]}-${pad2(m[2]||1)}`:today().slice(0,7),title:t,detail:$('#ex').value.trim()});save();render()}}])}
+function addFc(c){const L=latest(c);dlg('会社予想・社内計画を入力',`<div class="form"><label class="f">対象の決算期（YYYY-MM）<input class="t" id="ft" value="${L?shiftKey(L,12):''}"></label><label class="f">公表日・作成日<input class="t" id="fa" value="${today()}"></label><label class="f">種類<select class="t" id="fk"><option>会社予想</option><option>予想修正</option><option>社内計画</option><option>予算</option></select></label></div>
+ <div class="form">${['sales','op','ordinary','net'].map(k=>`<label class="f">${LBL(k)}（百万円）<input class="t" data-fk="${k}" inputmode="decimal"></label>`).join('')}${['eps','dps'].map(k=>`<label class="f">${LBL(k)}（円）<input class="t" data-fk="${k}" inputmode="decimal"></label>`).join('')}</div>`,
+ [{t:'追加',cls:'p',fn:()=>{const t=normFY($('#ft').value);if(!t){toast('決算期を YYYY-MM で入れてください');return false}const v={};$$('[data-fk]').forEach(i=>{const x=toNum(i.value);if(x!=null)v[i.dataset.fk]=x});if(!Object.keys(v).length){toast('数字を1つ以上入れてください');return false}c.forecasts.push({id:uid(),target:t,announced:$('#fa').value.trim()||today(),kind:$('#fk').value,src:'手入力',values:v});save();render()}}])}
+function segRename(c){const names=[...new Set(Object.values(c.segments).flatMap(o=>Object.keys(o)))];
+ dlg('セグメント名を直す',`<p class="note">XBRLのCSVでは英語の名前になることがあります。表示名を日本語に直せます（元の値は残ります）。</p>${names.map((n,i)=>`<label class="f">${esc(n)}<input class="t" data-sa="${i}" value="${esc(c.segAlias[n]||'')}" placeholder="表示名"></label>`).join('')}`,
+ [{t:'保存',cls:'p',fn:()=>{$$('[data-sa]').forEach(i=>{const n=names[+i.dataset.sa];const v=i.value.trim();if(v)c.segAlias[n]=v;else delete c.segAlias[n]});save();render()}}])}
+function pasteTsv(c){dlg('Excelの表を貼り付け',`<p class="note">1行目に決算期（2025/3、2025年3月期 など）、1列目に指標名（売上高、営業利益、ROE…）を並べた表をそのまま貼り付けてください。縦横が逆でも読めます。</p><label class="f">金額の単位<select class="t" id="tu"><option>百万円</option><option>億円</option><option>千円</option><option>円</option></select></label><textarea class="t" id="tx" style="min-height:200px" placeholder="指標	2024/3	2025/3&#10;売上高	64200	68800&#10;営業利益	4880	5780"></textarea>`,
+ [{t:'取り込む',cls:'p',fn:()=>{const n=importTable(c,$('#tx').value,$('#tu').value);toast(n?`${n}項目を入れました`:'読み取れませんでした。1行目・1列目を確認してください');if(!n)return false;render()}}])}
+
+/* ========== 操作 ========== */
+async function act(a,el){
+ const c=co();
+ if(!c&&['addFc','pasteTsv','copySummary','copyTable','csvTable','xlsx','addEvent','editPlan','editOutlook','segRename'].includes(a)){toast('先に会社の資料を取り込んでください');return}
+ switch(a){
+  case'import':dlg('資料を取り込む',`<div class="drop" data-drop><b>ここにファイルをドロップ</b><br><span class="note">EDINET（有報）・TDnet（決算短信）のZIPはそのまま／AI読取のJSON／バックアップ／Excelの表</span><div style="margin-top:10px"><button class="btn p" data-act="pick">ファイルを選ぶ</button></div></div><p class="note" style="margin-top:12px">PDFしかないときは「データ管理」の<b>PDFをAIで読み取る</b>を使います。どこで何をダウンロードすればよいかは「取れる情報と入手方法」にまとめています。</p>`,[{t:'取れる情報と入手方法',fn:()=>{ST.jump='s-guide';setTab('data')}},{t:'AIで読み取る',fn:()=>{ST.jump='s-ai';setTab('data')}},{t:'閉じる',cls:'p'}]);break;
+  case'pick':ST.pickTarget=$('#impTarget')?.value||'';$('#fileIn').click();break;
+  case'demo':makeDemo();save();ST.tab='overview';render();toast('架空のデモデータを入れました');break;
+  case'print':try{window.print()}catch(e){toast('この画面では印刷できません。ブラウザのメニューから印刷してください')}break;
+  case'copySummary':copyText(summaryText(c));break;
+  case'copyTable':copyText(tableTSV(c));break;
+  case'csvTable':saveBlob(fnSafe(`${c.name}_業績.csv`),new Blob([csvOf(annualRows(c))],{type:'text/csv'}),tableTSV(c));break;
+  case'xlsx':saveBlob(fnSafe(`${c.name}_企業カルテ.xlsx`),companyXlsx(c),tableTSV(c));break;
+  case'figCopy':figCopy(document.getElementById(el.dataset.fig));break;
+  case'figSave':figSave(document.getElementById(el.dataset.fig));break;
+  case'tblCopy':copyText(tsvOf(tableRows(el.dataset.tid)));break;
+  case'tblCsv':saveBlob(fnSafe(`${c?c.name+'_':''}${el.closest('.sec')?.querySelector('h2')?.firstChild?.textContent?.trim()||'表'}.csv`),new Blob([csvOf(tableRows(el.dataset.tid))],{type:'text/csv'}),tsvOf(tableRows(el.dataset.tid)));break;
+  case'addEvent':addEvent(c);break;
+  case'delEvent':c.events=c.events.filter(e=>e.id!==el.dataset.id);save();render();break;
+  case'delFc':if(await ask('この予想を削除しますか？','削除')){c.forecasts=c.forecasts.filter(f=>f.id!==el.dataset.id);save();render()}break;
+  case'editPlan':editPlan(c);break;
+  case'editOutlook':editOutlook(c);break;
+  case'segRename':segRename(c);break;
+  case'aiCopy':copyText($('#aiPrompt').value);break;
+  case'aiImport':{const t=$('#aiJson').value;if(!t.trim()){toast('AIの答えを貼り付けてください');break}try{const res=await handleJson(parseJsonLoose(t),$('#impTarget')?.value||'','貼り付け');save();ST.lastLog=res.map(r=>`<div class="${r.ok?'ok':'ng'}">${r.ok?'✓':'✕'} ${esc(r.msg)}</div>`).join('');$('#aiJson').value='';ST.tab='overview';render();showLog(res)}catch(e){toast('JSONとして読めませんでした：'+e.message,5000)}}break;
+  case'addYear':{const fy=normFY($('#newFy').value);if(!fy){toast('YYYY-MM の形で入れてください');break}ST.addYear=fy;render();ST.jump='s-ed'}break;
+  case'delFy':if(await ask(`${fyLabel(el.dataset.fy)}の数字をすべて削除しますか？`,'削除')){delete c.annual[el.dataset.fy];save();render()}break;
+  case'pasteTsv':pasteTsv(c);break;
+  case'addFc':addFc(c);break;
+  case'delCompany':if(await ask(`「${c.name}」を削除しますか？元に戻せません。`,'削除')){DB.companies=DB.companies.filter(x=>x.id!==c.id);ST.cur=DB.companies[0]?.id||null;save();render()}break;
+  case'newCompany':{const n=newCompany({name:'新しい会社'});ST.cur=n.id;save();ST.jump='s-co';setTab('data')}break;
+  case'addGroup':{DB.groups.push({id:uid(),name:'新しいグループ',memo:'',market:[]});save();ST.jump='s-grp';render()}break;
+  case'delGroup':if(await ask('このグループを削除しますか？（会社は削除されません）','削除')){const id=el.dataset.id;DB.groups=DB.groups.filter(x=>x.id!==id);DB.companies.forEach(x=>{if(x.groupId===id)x.groupId=''});save();render()}break;
+  case'addMarket':{const id=el.dataset.id,gp=DB.groups.find(x=>x.id===id);const v=k=>$(`[data-mk="${id}|${k}"]`).value.trim();const y=(v('year').match(/\d{4}/)||[])[0],val=toNum(v('value'));if(!y||val==null){toast('年と市場規模を入れてください');break}const ex=gp.market.find(m=>m.year===y);const rec={year:y,value:val,unit:v('unit'),source:v('source')};if(ex)Object.assign(ex,rec);else gp.market.push(rec);save();ST.jump='s-grp';render()}break;
+  case'delMarket':{const gp=DB.groups.find(x=>x.id===el.dataset.id);gp.market=gp.market.filter(m=>m.year!==el.dataset.y);save();ST.jump='s-grp';render()}break;
+  case'exportJson':download(`kigyo-karte-${today()}.json`,JSON.stringify({app:'kigyo-karte',v:1,exported:today(),companies:DB.companies,groups:DB.groups}));break;
+  case'copyJson':copyText(JSON.stringify({app:'kigyo-karte',v:1,exported:today(),companies:DB.companies,groups:DB.groups}));break;
+  case'wipe':if(await ask('登録したすべての会社とグループを削除しますか？元に戻せません。先にバックアップを保存してください。','すべて削除')){DB={v:1,companies:[],groups:[],unit:DB.unit};ST.cur=null;ST.lastLog='';save();render()}break;
+ }
+}
+document.addEventListener('click',e=>{
+ const t=e.target.closest('button,[data-go]');if(!t)return;
+ if(t.matches('[data-close]')){$('#dlg').close();return}
+ if(t.dataset.ex!==undefined){const box=t.closest('.card,.sec')?.querySelector('.explain');if(box)box.classList.toggle('on');return}
+ if(t.dataset.act){act(t.dataset.act,t);return}
+ if(t.dataset.tab){if($('#dlg').open)$('#dlg').close();if(t.dataset.jump==='grp')ST.jump='s-grp';setTab(t.dataset.tab);return}
+ if(t.dataset.range!==undefined){ST.range=+t.dataset.range;render();return}
+ if(t.dataset.tbl){ST.tblMode=t.dataset.tbl;render();return}
+ if(t.dataset.cpf){ST.cpFilter=t.dataset.cpf;render();return}
+ if(t.dataset.segpct!==undefined){ST.segPct=t.dataset.segpct==='1';render();return}
+ if(t.dataset.sort){if(ST.peerSort===t.dataset.sort)ST.peerDir*=-1;else{ST.peerSort=t.dataset.sort;ST.peerDir=-1}render();return}
+ if(t.dataset.go){ST.cur=t.dataset.go;setTab('overview');return}
+ if(t.dataset.unit){DB.unit=t.dataset.unit;save();render();return}
+ if(t.dataset.case!==undefined){PREF.caseId=t.dataset.case;savePref();if(t.dataset.case&&ST.tab!=='guide')setTab('guide');else render();return}
+ if(t.dataset.ai){ST.aiType=t.dataset.ai;ST.jump='s-ai';setTab('data');return}
+ if(t.dataset.save){setSaveMode(t.dataset.save);return}
+ if(t.parentElement?.id==='tabs'&&t.dataset.t){setTab(t.dataset.t)}
+});
+document.addEventListener('change',async e=>{
+ const t=e.target;
+ if(t.id==='coSel'){ST.cur=t.value;ST.group='';render();return}
+ if(t.id==='grpSel'){ST.group=t.value;render();return}
+ if(t.id==='aiType'){ST.aiType=t.value;$('#aiPrompt').value=aiPrompt(ST.aiType,co());return}
+ if(t.id==='fileIn'){const fs=[...t.files];t.value='';if(fs.length){if($('#dlg').open)$('#dlg').close();importFiles(fs,ST.pickTarget||'')}return}
+ if(t.dataset.ed){const c=co();const [fy,k]=t.dataset.ed.split('|');const v=toNum(t.value);if(v==null){if(c.annual[fy])delete c.annual[fy][k];t.className='ed'}else{setV(c.annual,fy,k,v,'手入力',3,today());t.className='ed man'}save();return}
+ if(t.dataset.cf){const c=co();const k=t.dataset.cf;
+  if(k==='isSelf'){DB.companies.forEach(x=>x.isSelf=false);c.isSelf=t.checked}
+  else if(k==='groupId'){if(t.value==='__new'){const gp={id:uid(),name:(c.industry||'新しいグループ'),memo:'',market:[]};DB.groups.push(gp);c.groupId=gp.id;save();ST.jump='s-grp';render();return}c.groupId=t.value}
+  else if(k==='fyEndM'){c.fyEndM=+t.value;c._fyFixed=true}else if(k==='web')c.profile.web=t.value.trim();else c[k]=t.value.trim();
+  save();$('#coSel').innerHTML=DB.companies.map(x=>`<option value="${x.id}" ${x.id===ST.cur?'selected':''}>${esc(x.name)}${x.isSelf?'（自社）':''}</option>`).join('');return}
+ if(t.dataset.gf){const [id]=t.dataset.gf.split('|');const gp=DB.groups.find(x=>x.id===id);if(gp){gp.name=t.value.trim()||gp.name;save()}return}
+});
+document.addEventListener('input',e=>{const t=e.target;
+ if(t.dataset.gmemo){const gp=DB.groups.find(x=>x.id===t.dataset.gmemo);if(gp){gp.memo=t.value;save()}}
+ else if(t.dataset.cmemo){const c=co(t.dataset.cmemo);if(c){c.profile.memo=t.value;save()}}
+ else if(t.id==='txq')filterTexts();
+});
+document.addEventListener('pointermove',e=>{const tip=$('#tip');const h=e.target.closest?.('.hit');if(!h){tip.style.display='none';return}const fig=h.closest('.fig');if(!fig?._sp)return;tip.innerHTML=tipHTML(fig._sp,+h.dataset.i);tip.style.display='block';const r=tip.getBoundingClientRect();let x=e.clientX+14,y=e.clientY+14;if(x+r.width>innerWidth-8)x=e.clientX-r.width-14;if(y+r.height>innerHeight-8)y=e.clientY-r.height-14;tip.style.left=Math.max(4,x)+'px';tip.style.top=Math.max(4,y)+'px'});
+addEventListener('scroll',()=>{$('#tip').style.display='none'},{passive:true});
+addEventListener('dragover',e=>{if(e.dataTransfer?.types?.includes('Files')){e.preventDefault();document.body.classList.add('dragging')}});
+addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('dragging')});
+addEventListener('drop',e=>{if(!e.dataTransfer?.files?.length)return;e.preventDefault();document.body.classList.remove('dragging');if($('#dlg').open)$('#dlg').close();importFiles([...e.dataTransfer.files],$('#impTarget')?.value||'')});
+addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(TABS.includes(h)&&h!==ST.tab){ST.tab=h;render()}});
+
+async function setSaveMode(m){
+ if(m===PREF.save||(m==='session'&&PREF.save!=='local'))return;
+ if(m==='local'){PREF.save='local';savePref();await Store.set('db',DB);try{sessionStorage.removeItem('kigyo-karte:v1')}catch(e){}toast('このブラウザに保存するようにしました');render();return}
+ if(!await ask('このブラウザに保存したデータを消して、「保存しない」に切り替えますか？（今開いているデータはタブを閉じるまで使えます）','切り替える'))return;
+ PREF.save='session';savePref();await Store.del('db');save();render();
+}
+/* ========== 架空のデモデータ ========== */
+function makeDemo(){
+ const gid=uid();DB.groups.push({id:gid,name:'地図・位置情報（デモ）',memo:'【業界の動向】カーナビ向けの地図は新車の台数に左右され伸びが鈍い一方、運転支援・自動運転向けの高精度地図、物流や防災向けの位置情報サービスが伸びている。（架空のデモ）',market:[['2021',2900],['2022',3050],['2023',3260],['2024',3480],['2025',3720],['2026',3990]].map(([y,v])=>({year:y,value:v,unit:'億円',source:'架空のデモ値'}))});
+ const YS=Array.from({length:10},(_,i)=>`${2017+i}-03`);
+ const mk=(o)=>{const c=newCompany({name:o.name,code:o.code,std:o.std,fyEndM:3});c.demo=true;c.groupId=gid;c.isSelf=!!o.self;c.industry='地図・位置情報';
+  let eq=o.eq0;YS.forEach((fy,i)=>{const s=o.sales[i]*100,m=o.margin[i],op=s*m/100,ord=op*1.03,net=op*(o.netR?.[i]??0.68),ta=s*o.ta[i],eqr=o.eqr[i],eqv=ta*eqr/100,sh=o.shares;
+   const put=(k,v)=>setV(c.annual,fy,k,Math.round(v*10)/10,'デモ',2,fy);
+   put('sales',s);put('op',op);if(o.std!=='IFRS')put('ordinary',ord);else put('pretax',op*0.98);put('net',net);put('totalAssets',ta);put('netAssets',eqv*1.02);put('equityRatio',eqr);put('roe',net/((eqv+eq)/2)*100);eq=eqv;
+   put('eps',net*1e6/sh);put('bps',eqv*1e6/sh);put('dps',o.dps[i]);put('payout',o.dps[i]/(net*1e6/sh)*100);
+   const capex=s*o.capexR*(i===6&&o.self?1.6:1),dep=s*o.capexR*0.85;put('cfo',op*1.35+dep*0.4);put('cfi',-(capex+(o.mna?.[i]||0)));put('cff',-(o.dps[i]*sh/1e6)+(o.mna?.[i]||0)*0.6);put('cash',s*0.18+i*s*0.004);put('capex',capex);put('dep',dep);put('rd',s*o.rdR);
+   put('employees',o.emp[i]);put('avgSalary',o.sal[i]);put('avgAge',o.age-i*0.05);put('avgTenure',o.ten+i*0.05)});
+  return c};
+ const A=mk({name:'みらい地図（デモ）',code:'9991',self:true,std:'日本基準',shares:4e7,eq0:30000,
+  sales:[520,538,556,571,512,548,590,642,688,731],margin:[5.2,5.6,6.0,6.1,3.1,5.4,6.8,7.6,8.4,9.1],netR:[.68,.68,.69,.67,.3,.66,.7,.69,.7,.71],
+  ta:[1.12,1.12,1.13,1.13,1.25,1.2,1.38,1.36,1.34,1.33],eqr:[52,53,54,55,51,53,48,50,53,56],dps:[24,24,26,26,20,24,30,34,40,46],capexR:.045,rdR:.032,mna:[0,0,0,0,0,0,9000,0,0,0],
+  emp:[3100,3150,3180,3220,3240,3260,3480,3520,3560,3610],sal:[640,648,655,660,642,661,676,690,704,721],age:43.2,ten:15.1});
+ const B=mk({name:'そらマップ（デモ）',code:'9992',std:'日本基準',shares:9e7,eq0:45000,sales:[1102,1121,1135,1150,1043,1088,1131,1162,1189,1204],margin:[4.1,4.3,4.4,4.2,1.8,3.2,3.6,3.9,4.0,4.2],ta:[1.05,1.05,1.06,1.06,1.12,1.1,1.09,1.08,1.08,1.07],eqr:[38,38,39,39,36,37,38,39,40,41],dps:[16,16,18,18,12,14,16,18,20,22],capexR:.035,rdR:.02,emp:[6600,6580,6550,6520,6500,6470,6430,6400,6380,6350],sal:[600,602,606,608,590,600,612,622,631,640],age:44.6,ten:17.2});
+ const C=mk({name:'ミチテック（デモ）',code:'9993',std:'IFRS',shares:2e7,eq0:5000,sales:[62,74,90,104,112,131,152,171,190,214],margin:[9.5,10.8,11.6,12.0,11.1,12.3,13.0,13.4,12.8,13.6],ta:[1.0,1.02,1.05,1.08,1.1,1.1,1.12,1.12,1.15,1.15],eqr:[66,67,68,69,70,70,71,71,72,72],dps:[0,0,5,8,8,12,16,20,24,30],capexR:.06,rdR:.08,emp:[310,360,420,480,520,580,650,700,760,820],sal:[560,575,590,610,615,640,668,690,712,735],age:34.1,ten:4.2});
+ // 予想・四半期
+ const F=(c,t,ann,kind,v)=>c.forecasts.push({id:uid(),target:t,announced:ann,kind,src:'デモ',values:v});
+ F(A,'2024-03','2023-05-12','会社予想',{sales:61000,op:4200,ordinary:4350,net:2900,dps:32});F(A,'2025-03','2024-05-13','会社予想',{sales:65000,op:5000,ordinary:5150,net:3450,dps:36});
+ F(A,'2026-03','2025-05-12','会社予想',{sales:70000,op:5800,ordinary:5950,net:4000,dps:42});F(A,'2026-03','2025-11-10','予想修正',{sales:72000,op:6300,ordinary:6480,net:4400,dps:44});
+ F(A,'2027-03','2026-05-12','会社予想',{sales:78000,op:7400,ordinary:7600,net:5100,eps:127.5,dps:50});F(A,'2027-03','2026-11-10','予想修正',{sales:79000,op:7800,ordinary:8000,net:5400,eps:135,dps:52});
+ F(B,'2027-03','2026-05-14','会社予想',{sales:121500,op:5200,ordinary:5400,net:3500,dps:24});F(C,'2027-03','2026-05-11','会社予想',{sales:24500,op:3400,net:2350,dps:36});F(C,'2026-03','2025-05-12','会社予想',{sales:20500,op:2700,net:1850,dps:28});
+ const Q=(c,k,v)=>{for(const [m,x] of Object.entries(v))setV(c.quarters,k,m,x,'デモ',2,'')};
+ Q(A,'2027-03|Q2',{sales:37200,op:3300,ordinary:3450,net:2310});Q(A,'2026-03|Q2',{sales:34500,op:2860,ordinary:2960,net:1980});Q(C,'2027-03|Q2',{sales:11300,op:1500,net:1040});Q(C,'2026-03|Q2',{sales:9800,op:1190,net:830});
+ // セグメント
+ YS.forEach((fy,i)=>{const s=A.annual[fy].sales.v;const w=[0.58-i*0.022,0.22+i*0.02,0.20+i*0.002];const pm=[0.07-i*0.002,0.02+i*0.012,0.06+i*0.003];A.segments[fy]={'地図データ':{sales:s*w[0],profit:s*w[0]*pm[0]},'車載・自動運転':{sales:s*w[1],profit:s*w[1]*pm[1]},'法人ソリューション':{sales:s*w[2],profit:s*w[2]*pm[2]}}});
+ A.plan={name:'中期経営計画2028',period:'2026年3月期〜2028年3月期',targetFy:'2028-03',targets:{sales:85000,op:8500,opMargin:10,roe:10},strategies:['自動運転向け高精度地図の対象道路を拡大','物流・防災向けの位置情報サービスを月額課金型に','地図更新の自動化で原価率を引き下げ'],src:'デモ'};
+ A.outlook={asOf:'2026-11-10',summary:'車載・自動運転向けの受注が想定を上回り、通期予想を上方修正。地図データの単価下落は続くが、更新作業の自動化で利益率は改善が続く見込み。',drivers:['運転支援システム搭載車の増加','自治体の防災・インフラ点検での採用拡大','地図更新作業の自動化'],risks:['新車生産の減少','大手IT企業の無料地図との競争','人件費の上昇'],message:'今期は中計の2年目。投資を続けながら営業利益率10%に近づける。',src:'デモ'};
+ A.events.push({id:uid(),date:'2023-10',title:'運転支援向け地図のベンチャーを買収',detail:'総資産が増え、自己資本比率が一時低下'},{id:uid(),date:'2025-05',title:'中期経営計画2028を発表',detail:''});
+ A.profile.texts={business:{t:'当社グループは、地図データの整備・販売（地図データ）、車載機器・自動運転向けの地図とソフトウェア（車載・自動運転）、自治体・企業向けの位置情報サービス（法人ソリューション）の3つの事業を行っています。\n（架空のデモ文章）',fy:'2026-03',src:'デモ'},policy:{t:'(1) 経営方針\n「移動と暮らしを支える地図」を掲げ、地図の鮮度と精度を高める。\n(2) 経営環境\n新車の生産台数は横ばいだが、運転支援機能の搭載率は上昇している。\n(3) 対処すべき課題\n地図更新の自動化、月額課金型サービスへの移行、人材の確保。\n（架空のデモ文章）',fy:'2026-03',src:'デモ'},risks:{t:'(1) 自動車業界の動向\n当社の売上の約4割は自動車関連であり、新車の生産が減ると業績に影響します。\n(2) 競合\n大手IT企業が無料の地図サービスを提供しており、価格の引き下げ圧力があります。\n(3) 情報セキュリティ\n（架空のデモ文章）',fy:'2026-03',src:'デモ'}};
+ A.profile.holders={fy:'2026-03',src:'デモ',list:[{name:'みらい興産（デモ）',ratio:18.2},{name:'信託銀行A（信託口）',ratio:9.6},{name:'信託銀行B（信託口）',ratio:5.1},{name:'自動車部品メーカーX（デモ）',ratio:3.8},{name:'従業員持株会',ratio:2.4}]};
+ ST.cur=A.id;
+}
+
+/* ========== 起動 ========== */
+(async()=>{
+ await Store.open();
+ let d=null;
+ if(PREF.save!=='session'){try{d=await Store.get('db')}catch(e){}if(d&&Array.isArray(d.companies)&&!PREF.save){PREF.save='local';savePref()}}
+ if(PREF.save!=='local'){try{const s=sessionStorage.getItem('kigyo-karte:v1');if(s)d=JSON.parse(s)}catch(e){}}
+ if(d&&Array.isArray(d.companies))DB=Object.assign({v:1,companies:[],groups:[],unit:'oku'},d);
+ $('#ver').textContent='企業カルテ v'+VERSION;
+ if(PROMO.url&&/^https:\/\//.test(PROMO.url)){const a=document.createElement('a');a.href=PROMO.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=PROMO.label;$('#promo').append(a)}
+ ST.cur=DB.companies.find(c=>c.isSelf)?.id||DB.companies[0]?.id||null;
+ const h=location.hash.slice(1);if(TABS.includes(h))ST.tab=h;
+ render();
+})();
+}
+</script>
+</body>
+</html>
